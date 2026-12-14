@@ -415,12 +415,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(sosId) && (
         existing().citizenId == request.auth.uid ||
         request.auth.uid in existing().authorizedUids ||
+        isApprovedTeamMember(existing().assignedTeamId) ||
         (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
         isAdmin()
       );
       allow list: if isSignedIn() && (
         resource.data.citizenId == request.auth.uid ||
         request.auth.uid in resource.data.authorizedUids ||
+        isApprovedTeamMember(resource.data.assignedTeamId) ||
         (resource.data.assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
         isAdmin()
       );
@@ -461,6 +463,7 @@ service cloud.firestore {
                              (
                                (
                                  (request.auth.uid in existing().authorizedUids && isApprovedTeamMember(existing().assignedTeamId)) ||
+                                 isApprovedTeamMember(existing().assignedTeamId) ||
                                  (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder() && isApprovedTeamMember(incoming().assignedTeamId))
                                ) &&
                                (
@@ -487,12 +490,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(caseId) && (
         existing().reporterId == request.auth.uid ||
         request.auth.uid in existing().authorizedUids ||
+        isApprovedTeamMember(existing().assignedTeamId) ||
         (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
         isAdmin()
       );
       allow list: if isSignedIn() && (
         resource.data.reporterId == request.auth.uid ||
         request.auth.uid in resource.data.authorizedUids ||
+        isApprovedTeamMember(resource.data.assignedTeamId) ||
         (resource.data.assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
         isAdmin()
       );

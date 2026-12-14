@@ -112,9 +112,9 @@ class RescueOpsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val sosReports: StateFlow<List<SosReport>> = combine(_isAdmin, myRescueTeams) { admin, teams ->
-        admin to teams.any { it.approvalStatus == "APPROVED" }
-    }.flatMapLatest { (admin, hasApproved) ->
-        sosRepo.observeRescueSosReports(uid, admin, hasApproved)
+        admin to teams.filter { it.approvalStatus == "APPROVED" }.map { it.id }
+    }.flatMapLatest { (admin, approvedTeamIds) ->
+        sosRepo.observeRescueSosReports(uid, admin, approvedTeamIds)
             .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

@@ -163,7 +163,7 @@ class SosRepository private constructor(
     fun observeRescueSosReports(
         uid: String,
         isAdmin: Boolean,
-        hasApprovedTeam: Boolean = false
+        approvedTeamIds: List<String> = emptyList()
     ): Flow<List<SosReport>> = flow {
         val path = "sosReports"
         if (isAdmin) {
@@ -179,42 +179,37 @@ class SosRepository private constructor(
                     }
                     .withFirestoreErrorLogging(OperationType.LIST, path, uid)
             )
-        } else if (hasApprovedTeam) {
-            val assignedFlow = db.collection(path)
+        } else {
+            val authFlow = db.collection(path)
                 .whereArrayContains("authorizedUids", uid)
                 .snapshots()
                 .map { it.toObjects(SosReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+
             val unassignedFlow = db.collection(path)
                 .whereEqualTo("assignedTeamId", "UNASSIGNED")
                 .snapshots()
                 .map { it.toObjects(SosReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { e ->
-                    if (e is CancellationException) throw e
-                    emit(emptyList())
-                }
+                .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+
+            val teamFlows = approvedTeamIds.map { teamId ->
+                db.collection(path)
+                    .whereEqualTo("assignedTeamId", teamId)
+                    .snapshots()
+                    .map { it.toObjects(SosReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+            }
+
+            val allFlows = listOf(authFlow, unassignedFlow) + teamFlows
             emitAll(
-                combine(assignedFlow, unassignedFlow) { assigned, unassigned ->
-                    (assigned + unassigned)
+                combine(allFlows) { arrays ->
+                    arrays.flatMap { it.orEmpty() }
                         .distinctBy { it.id }
                         .sortedWith(
                             compareByDescending<SosReport> { it.priorityScore }
                                 .thenByDescending { it.createdAt?.seconds ?: 0L }
                         )
                 }.withFirestoreErrorLogging(OperationType.LIST, path, uid)
-            )
-        } else {
-            emitAll(
-                db.collection(path)
-                    .whereArrayContains("authorizedUids", uid)
-                    .snapshots()
-                    .map { snap ->
-                        snap.toObjects(SosReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                            .sortedWith(
-                                compareByDescending<SosReport> { it.priorityScore }
-                                    .thenByDescending { it.createdAt?.seconds ?: 0L }
-                            )
-                    }
-                    .withFirestoreErrorLogging(OperationType.LIST, path, uid)
             )
         }
     }

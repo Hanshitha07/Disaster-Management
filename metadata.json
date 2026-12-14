@@ -1,0 +1,6 @@
+{
+  "name": "Astra",
+  "description": "Adaptive Situational Tracking & Rescue Assistance — real-time citizen SOS, rescue team dispatch, safe shelters, and Copernicus satellite intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

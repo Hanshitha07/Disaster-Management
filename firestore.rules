@@ -1,0 +1,690 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          request.auth.token.get('email_verified', false) == true &&
+          request.auth.token.get('email', '') == 'killihanshitha7@gmail.com'
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedTeam(teamId) {
+      return teamId is string &&
+             teamId != 'UNASSIGNED' &&
+             isValidId(teamId) &&
+             get(/databases/$(database)/documents/rescueTeams/$(teamId)).data.approvalStatus == 'APPROVED';
+    }
+
+    function isApprovedTeamMember(teamId) {
+      return isSignedIn() &&
+             teamId is string &&
+             teamId != 'UNASSIGNED' &&
+             isValidId(teamId) &&
+             get(/databases/$(database)/documents/rescueTeams/$(teamId)).data.approvalStatus == 'APPROVED' &&
+             (
+               request.auth.uid in get(/databases/$(database)/documents/rescueTeams/$(teamId)).data.memberIds ||
+               get(/databases/$(database)/documents/rescueTeams/$(teamId)).data.leaderId == request.auth.uid
+             );
+    }
+
+    function isVerifiedResponder() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'RESCUE_TEAM' &&
+             isApprovedTeam(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.teamId);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list &&
+             listVal.size() <= maxLen &&
+             (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidAdmin(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.addedByUid is string && isValidId(data.addedByUid) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.name is string && data.name.size() <= 100 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 80)) &&
+             data.role in ['CITIZEN', 'RESCUE_TEAM', 'ADMIN'] &&
+             data.teamId is string && data.teamId.size() <= 128 &&
+             data.preferredLanguage in ['en', 'te', 'hi'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRescueTeam(data) {
+      return data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 120 &&
+             data.jurisdictionId is string && data.jurisdictionId.size() <= 128 &&
+             data.jurisdictionName is string && data.jurisdictionName.size() <= 120 &&
+             (!('village' in data) || (data.village is string && data.village.size() <= 80)) &&
+             (!('ward' in data) || (data.ward is string && data.ward.size() <= 80)) &&
+             (!('town' in data) || (data.town is string && data.town.size() <= 80)) &&
+             (!('district' in data) || (data.district is string && data.district.size() <= 80)) &&
+             data.leaderId is string && isValidId(data.leaderId) &&
+             isValidStringList(data.memberIds, 50) &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'] &&
+             data.contactPhone is string && data.contactPhone.size() <= 30 &&
+             (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160)) &&
+             (!('teamLat' in data) || (data.teamLat is number && data.teamLat >= -90 && data.teamLat <= 90)) &&
+             (!('teamLng' in data) || (data.teamLng is number && data.teamLng >= -180 && data.teamLng <= 180)) &&
+             data.sharingLocation is bool &&
+             (!('lastLocationAt' in data) || isValidTimestamp(data.lastLocationAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJurisdiction(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.type in ['VILLAGE', 'WARD', 'TOWN', 'DISTRICT', 'CUSTOM'] &&
+             data.minLat is number && data.minLat >= -90 && data.minLat <= 90 &&
+             data.maxLat is number && data.maxLat >= -90 && data.maxLat <= 90 &&
+             data.minLng is number && data.minLng >= -180 && data.minLng <= 180 &&
+             data.maxLng is number && data.maxLng >= -180 && data.maxLng <= 180 &&
+             data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90 &&
+             data.centerLng is number && data.centerLng >= -180 && data.centerLng <= 180 &&
+             data.assignedTeamId is string && data.assignedTeamId.size() <= 128 &&
+             data.assignedTeamName is string && data.assignedTeamName.size() <= 120 &&
+             isValidStringList(data.assignedMemberUids, 50) &&
+             data.ackTimeoutMinutes is int && data.ackTimeoutMinutes >= 1 && data.ackTimeoutMinutes <= 1440 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSosReport(data) {
+      return data.keys().hasAll([
+               'citizenId', 'disasterType', 'assistanceTypes', 'peopleCount',
+               'injuredPresent', 'injuredCount', 'latitude', 'longitude',
+               'gpsAccuracy', 'locationSharingEnabled', 'priority', 'priorityScore',
+               'assignedTeamId', 'authorizedUids', 'status',
+               'dispatchedConfirmed', 'completedConfirmed', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'citizenId', 'citizenName', 'contactPhone', 'emergencyContact',
+               'disasterType', 'assistanceTypes', 'peopleCount', 'injuredPresent',
+               'injuredCount', 'urgentInjuryNotes', 'vulnerableGroups',
+               'additionalNotes', 'voiceTranscript', 'voiceAudioBase64', 'voiceDurationSec',
+               'photoSummary', 'aiSummary',
+               'latitude', 'longitude', 'gpsAccuracy', 'nearbyAddress',
+               'locationSharingEnabled', 'lastLocationUpdate', 'priority',
+               'priorityScore', 'priorityReason', 'priorityEvidence',
+               'priorityConfidence', 'priorityOverrideReason', 'jurisdictionId',
+               'assignedTeamId', 'assignedTeamName', 'authorizedUids', 'status',
+               'acceptedByUid', 'acceptedAt', 'dispatchedConfirmed', 'dispatchedAt',
+               'arrivedAt', 'completedConfirmed', 'completedAt',
+               'assistanceProvided', 'resourcesConsumed', 'remainingNeeds',
+               'closureOverrideReason', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.citizenId) &&
+             data.disasterType is string && data.disasterType.size() >= 2 && data.disasterType.size() <= 60 &&
+             isValidStringList(data.assistanceTypes, 15) &&
+             data.peopleCount is int && data.peopleCount >= 1 && data.peopleCount <= 10000 &&
+             data.injuredPresent in ['YES', 'NO', 'UNSURE'] &&
+             data.injuredCount is int && data.injuredCount >= 0 && data.injuredCount <= 10000 &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.gpsAccuracy is number && data.gpsAccuracy >= 0 && data.gpsAccuracy <= 100000 &&
+             data.locationSharingEnabled is bool &&
+             data.priority in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] &&
+             data.priorityScore is int && data.priorityScore >= 0 && data.priorityScore <= 100 &&
+             data.assignedTeamId is string && data.assignedTeamId.size() >= 1 && data.assignedTeamId.size() <= 128 &&
+             isValidStringList(data.authorizedUids, 50) &&
+             data.status in [
+               'DRAFT', 'QUEUED', 'SUBMITTED', 'RECEIVED', 'ACKNOWLEDGED',
+               'TEAM_ASSIGNED', 'DISPATCHED', 'EN_ROUTE', 'ARRIVED',
+               'ASSISTANCE_IN_PROGRESS', 'RESOLVED', 'CLOSED', 'CANCELLED'
+             ] &&
+             data.dispatchedConfirmed is bool &&
+             data.completedConfirmed is bool &&
+             (!('citizenName' in data) || (data.citizenName is string && data.citizenName.size() <= 100)) &&
+             (!('additionalNotes' in data) || (data.additionalNotes is string && data.additionalNotes.size() <= 1000)) &&
+             (!('voiceTranscript' in data) || (data.voiceTranscript is string && data.voiceTranscript.size() <= 4000)) &&
+             (!('voiceAudioBase64' in data) || (data.voiceAudioBase64 is string && data.voiceAudioBase64.size() <= 260000)) &&
+             (!('voiceDurationSec' in data) || (data.voiceDurationSec is int && data.voiceDurationSec >= 0 && data.voiceDurationSec <= 120)) &&
+             (!('closureOverrideReason' in data) || (data.closureOverrideReason is string && data.closureOverrideReason.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMissingPerson(data) {
+      return data.reporterId is string && isValidId(data.reporterId) &&
+             (!('personName' in data) || (data.personName is string && data.personName.size() <= 100)) &&
+             (!('approximateAge' in data) || (data.approximateAge is string && data.approximateAge.size() <= 30)) &&
+             data.description is string && data.description.size() >= 3 && data.description.size() <= 1000 &&
+             data.lastKnownLat is number && data.lastKnownLat >= -90 && data.lastKnownLat <= 90 &&
+             data.lastKnownLng is number && data.lastKnownLng >= -180 && data.lastKnownLng <= 180 &&
+             (!('lastKnownAddress' in data) || (data.lastKnownAddress is string && data.lastKnownAddress.size() <= 300)) &&
+             (!('lastSeenText' in data) || (data.lastSeenText is string && data.lastSeenText.size() <= 120)) &&
+             (!('clothingDetails' in data) || (data.clothingDetails is string && data.clothingDetails.size() <= 400)) &&
+             (!('reporterContact' in data) || (data.reporterContact is string && data.reporterContact.size() <= 60)) &&
+             (!('additionalInfo' in data) || (data.additionalInfo is string && data.additionalInfo.size() <= 800)) &&
+             (!('voiceTranscript' in data) || (data.voiceTranscript is string && data.voiceTranscript.size() <= 4000)) &&
+             (!('voiceAudioBase64' in data) || (data.voiceAudioBase64 is string && data.voiceAudioBase64.size() <= 260000)) &&
+             (!('voiceDurationSec' in data) || (data.voiceDurationSec is int && data.voiceDurationSec >= 0 && data.voiceDurationSec <= 120)) &&
+             data.status in ['REPORTED', 'UNDER_INVESTIGATION', 'SIGHTING_RECORDED', 'FOUND_SAFE', 'CLOSED'] &&
+             (!('sightingNotes' in data) || (data.sightingNotes is string && data.sightingNotes.size() <= 1000)) &&
+             data.assignedTeamId is string && data.assignedTeamId.size() <= 128 &&
+             isValidStringList(data.authorizedUids, 50) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDispatch(data) {
+      return data.sosId is string && isValidId(data.sosId) &&
+             data.teamId is string && isValidId(data.teamId) &&
+             isValidStringList(data.authorizedUids, 50) &&
+             data.citizenId is string && isValidId(data.citizenId) &&
+             data.assignedPersonnel is string && data.assignedPersonnel.size() >= 1 && data.assignedPersonnel.size() <= 300 &&
+             (!('vehicleOrEquipment' in data) || (data.vehicleOrEquipment is string && data.vehicleOrEquipment.size() <= 200)) &&
+             (!('assistanceCategory' in data) || (data.assistanceCategory is string && data.assistanceCategory.size() <= 120)) &&
+             (!('assignedResourceIds' in data) || isValidStringList(data.assignedResourceIds, 20)) &&
+             data.dispatchStatus in ['ASSIGNED', 'DISPATCHED', 'EN_ROUTE', 'ARRIVED', 'COMPLETED'] &&
+             (!('dispatchedAt' in data) || isValidTimestamp(data.dispatchedAt)) &&
+             (!('arrivedAt' in data) || isValidTimestamp(data.arrivedAt)) &&
+             (!('completedAt' in data) || isValidTimestamp(data.completedAt)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 800)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidResource(data) {
+      return data.teamId is string && isValidId(data.teamId) &&
+             isValidStringList(data.authorizedUids, 50) &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.label is string && data.label.size() >= 2 && data.label.size() <= 120 &&
+             data.availableQuantity is int && data.availableQuantity >= 0 && data.availableQuantity <= 1000000 &&
+             data.allocatedQuantity is int && data.allocatedQuantity >= 0 && data.allocatedQuantity <= 1000000 &&
+             data.locationLabel is string && data.locationLabel.size() <= 200 &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             data.availabilityStatus in ['AVAILABLE', 'LOW_STOCK', 'DEPLOYED', 'UNAVAILABLE'] &&
+             (!('assignedSosId' in data) || (data.assignedSosId is string && data.assignedSosId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShelter(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 150 &&
+             data.category in ['SHELTER', 'RELIEF_CAMP', 'HOSPITAL', 'MEDICAL_CENTER', 'FOOD_POINT', 'EVACUATION_CENTER'] &&
+             data.address is string && data.address.size() >= 2 && data.address.size() <= 300 &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             (!('contactDetails' in data) || (data.contactDetails is string && data.contactDetails.size() <= 100)) &&
+             data.capacity is int && data.capacity >= 0 && data.capacity <= 1000000 &&
+             data.occupancy is int && data.occupancy >= 0 && data.occupancy <= 1000000 &&
+             data.operationalStatus in ['OPEN', 'LIMITED_CAPACITY', 'FULL', 'TEMPORARILY_CLOSED', 'UNVERIFIED'] &&
+             (!('facilities' in data) || (data.facilities is string && data.facilities.size() <= 300)) &&
+             data.verified is bool &&
+             (!('verifiedByUid' in data) || (data.verifiedByUid is string && data.verifiedByUid.size() <= 128)) &&
+             data.createdByUid is string && isValidId(data.createdByUid) &&
+             data.teamId is string && data.teamId.size() <= 128 &&
+             (!('lastVerifiedAt' in data) || isValidTimestamp(data.lastVerifiedAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSatelliteAnalysis(data) {
+      return data.teamId is string && data.teamId.size() <= 128 &&
+             isValidStringList(data.authorizedUids, 50) &&
+             data.createdByUid is string && isValidId(data.createdByUid) &&
+             data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 150 &&
+             data.minLat is number && data.minLat >= -90 && data.minLat <= 90 &&
+             data.maxLat is number && data.maxLat >= -90 && data.maxLat <= 90 &&
+             data.minLng is number && data.minLng >= -180 && data.minLng <= 180 &&
+             data.maxLng is number && data.maxLng >= -180 && data.maxLng <= 180 &&
+             (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 40)) &&
+             (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 40)) &&
+             (!('disasterFocus' in data) || (data.disasterFocus is string && data.disasterFocus.size() <= 60)) &&
+             data.analysisMode in ['OPTICAL_ONLY', 'SAR_ONLY', 'OPTICAL_SAR_FUSION'] &&
+             isValidStringList(data.sourceProductIds, 20) &&
+             isValidStringList(data.acquisitionDates, 20) &&
+             (!('timeDifferenceHours' in data) || data.timeDifferenceHours is number) &&
+             data.processingStatus in ['COMPLETED', 'INSUFFICIENT_DATA', 'FAILED'] &&
+             data.severity in ['LOW', 'MODERATE', 'HIGH', 'CRITICAL', 'INSUFFICIENT_DATA'] &&
+             data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100 &&
+             (!('affectedAreaSqKm' in data) || data.affectedAreaSqKm is number) &&
+             (!('estimatedFloodedSqKm' in data) || data.estimatedFloodedSqKm is number) &&
+             data.methodology is string && data.methodology.size() <= 1500 &&
+             data.limitations is string && data.limitations.size() <= 1500 &&
+             (!('overrideSeverity' in data) || (data.overrideSeverity is string && data.overrideSeverity.size() <= 40)) &&
+             (!('overrideReason' in data) || (data.overrideReason is string && data.overrideReason.size() <= 500)) &&
+             (!('resultsSummary' in data) || (data.resultsSummary is string && data.resultsSummary.size() <= 2000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.recipientId is string && isValidId(data.recipientId) &&
+             data.senderId is string && isValidId(data.senderId) &&
+             data.sosId is string && data.sosId.size() <= 128 &&
+             data.type is string && data.type.size() >= 2 && data.type.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCaseMessage(data) {
+      return data.sosId is string && isValidId(data.sosId) &&
+             data.senderId is string && isValidId(data.senderId) &&
+             data.senderRole in ['CITIZEN', 'RESCUE_TEAM', 'ADMIN'] &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             isValidStringList(data.participantUids, 55) &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             (!('voiceAudioBase64' in data) || (data.voiceAudioBase64 is string && data.voiceAudioBase64.size() <= 260000)) &&
+             (!('voiceDurationSec' in data) || (data.voiceDurationSec is int && data.voiceDurationSec >= 0 && data.voiceDurationSec <= 120)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorId is string && isValidId(data.actorId) &&
+             (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 160)) &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+             data.targetCollection is string && data.targetCollection.size() >= 2 && data.targetCollection.size() <= 60 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.reason is string && data.reason.size() <= 500 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdmin(incoming()) && incoming().userId == userId;
+      allow update: if isAdmin() && isValidId(userId) && isValidAdmin(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == userId &&
+                       (
+                         (request.auth.uid == userId && incoming().role == 'CITIZEN' && incoming().teamId == '') ||
+                         isAdmin()
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().teamId == existing().teamId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'emergencyContact', 'preferredLanguage', 'updatedAt'])
+                         )
+                       );
+    }
+
+    match /rescueTeams/{teamId} {
+      allow get: if isSignedIn() && isValidId(teamId) && (
+        request.auth.uid in existing().memberIds ||
+        existing().leaderId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.memberIds ||
+        resource.data.leaderId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(teamId) &&
+                       isValidRescueTeam(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().leaderId == request.auth.uid &&
+                           incoming().approvalStatus == 'PENDING' &&
+                           incoming().memberIds == [request.auth.uid]
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(teamId) &&
+                       isValidRescueTeam(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().approvalStatus == 'APPROVED' &&
+                           (request.auth.uid in existing().memberIds || existing().leaderId == request.auth.uid) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['teamLat', 'teamLng', 'sharingLocation', 'lastLocationAt', 'contactPhone', 'contactEmail', 'updatedAt'])
+                         )
+                       );
+    }
+
+    match /jurisdictions/{jurisdictionId} {
+      allow get: if isSignedIn() && isValidId(jurisdictionId) && (existing().active == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow create: if isAdmin() && isValidId(jurisdictionId) && isValidJurisdiction(incoming());
+      allow update: if isAdmin() && isValidId(jurisdictionId) && isValidJurisdiction(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(jurisdictionId);
+    }
+
+    match /sosReports/{sosId} {
+      allow get: if isSignedIn() && isValidId(sosId) && (
+        existing().citizenId == request.auth.uid ||
+        request.auth.uid in existing().authorizedUids ||
+        (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.citizenId == request.auth.uid ||
+        request.auth.uid in resource.data.authorizedUids ||
+        (resource.data.assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(sosId) &&
+                       isValidSosReport(incoming()) &&
+                       incoming().citizenId == request.auth.uid &&
+                       incoming().status in ['SUBMITTED', 'TEAM_ASSIGNED'] &&
+                       incoming().dispatchedConfirmed == false &&
+                       incoming().completedConfirmed == false &&
+                       (
+                         (incoming().assignedTeamId == 'UNASSIGNED' && incoming().authorizedUids.size() == 0) ||
+                         isApprovedTeam(incoming().assignedTeamId)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(sosId) &&
+                       isValidSosReport(incoming()) &&
+                       incoming().citizenId == existing().citizenId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           !(existing().status in ['CLOSED', 'CANCELLED']) && (
+                             // Citizen permitted updates (live GPS, notes, cancel)
+                             (
+                               existing().citizenId == request.auth.uid &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'latitude', 'longitude', 'gpsAccuracy', 'nearbyAddress',
+                                 'locationSharingEnabled', 'lastLocationUpdate',
+                                 'additionalNotes', 'voiceTranscript', 'voiceAudioBase64', 'voiceDurationSec',
+                                 'aiSummary', 'status', 'updatedAt'
+                               ]) &&
+                               (incoming().status == existing().status || incoming().status == 'CANCELLED')
+                             ) ||
+                             // Assigned Approved Rescue Team operational actions (or verified responder claiming UNASSIGNED SOS)
+                             (
+                               (
+                                 (request.auth.uid in existing().authorizedUids && isApprovedTeamMember(existing().assignedTeamId)) ||
+                                 (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder() && isApprovedTeamMember(incoming().assignedTeamId))
+                               ) &&
+                               (
+                                 !(incoming().status in ['RESOLVED', 'CLOSED']) ||
+                                 (incoming().dispatchedConfirmed == true && incoming().completedConfirmed == true) ||
+                                 (('closureOverrideReason' in incoming()) && incoming().closureOverrideReason.size() >= 5)
+                               ) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'status', 'priority', 'priorityScore', 'priorityReason',
+                                 'priorityEvidence', 'priorityConfidence', 'priorityOverrideReason',
+                                 'assignedTeamId', 'assignedTeamName', 'authorizedUids',
+                                 'acceptedByUid', 'acceptedAt', 'dispatchedConfirmed', 'dispatchedAt',
+                                 'arrivedAt', 'completedConfirmed', 'completedAt',
+                                 'assistanceProvided', 'resourcesConsumed', 'remainingNeeds',
+                                 'closureOverrideReason', 'voiceTranscript', 'aiSummary', 'updatedAt'
+                               ])
+                             )
+                           )
+                         )
+                       );
+    }
+
+    match /missingPersons/{caseId} {
+      allow get: if isSignedIn() && isValidId(caseId) && (
+        existing().reporterId == request.auth.uid ||
+        request.auth.uid in existing().authorizedUids ||
+        (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.reporterId == request.auth.uid ||
+        request.auth.uid in resource.data.authorizedUids ||
+        (resource.data.assignedTeamId == 'UNASSIGNED' && isVerifiedResponder()) ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(caseId) &&
+                       isValidMissingPerson(incoming()) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'REPORTED' &&
+                       (
+                         (incoming().assignedTeamId == 'UNASSIGNED' && incoming().authorizedUids.size() == 0) ||
+                         isApprovedTeam(incoming().assignedTeamId)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(caseId) &&
+                       isValidMissingPerson(incoming()) &&
+                       incoming().reporterId == existing().reporterId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().status != 'CLOSED' && (
+                             (
+                               existing().reporterId == request.auth.uid &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['additionalInfo', 'voiceTranscript', 'voiceAudioBase64', 'voiceDurationSec', 'lastKnownLat', 'lastKnownLng', 'lastKnownAddress', 'clothingDetails', 'updatedAt'])
+                             ) ||
+                             (
+                               (
+                                 (request.auth.uid in existing().authorizedUids && isApprovedTeamMember(existing().assignedTeamId)) ||
+                                 (existing().assignedTeamId == 'UNASSIGNED' && isVerifiedResponder() && isApprovedTeamMember(incoming().assignedTeamId))
+                               ) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sightingNotes', 'assignedTeamId', 'authorizedUids', 'updatedAt'])
+                             )
+                           )
+                         )
+                       );
+    }
+
+    match /rescueDispatches/{dispatchId} {
+      allow get: if isSignedIn() && isValidId(dispatchId) && (
+        existing().citizenId == request.auth.uid ||
+        request.auth.uid in existing().authorizedUids ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.citizenId == request.auth.uid ||
+        request.auth.uid in resource.data.authorizedUids ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(dispatchId) &&
+                       isValidDispatch(incoming()) &&
+                       exists(/databases/$(database)/documents/sosReports/$(incoming().sosId)) &&
+                       (isAdmin() || (request.auth.uid in incoming().authorizedUids && isApprovedTeamMember(incoming().teamId)));
+
+      allow update: if isSignedIn() &&
+                       isValidId(dispatchId) &&
+                       isValidDispatch(incoming()) &&
+                       incoming().sosId == existing().sosId &&
+                       incoming().teamId == existing().teamId &&
+                       incoming().citizenId == existing().citizenId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || (request.auth.uid in existing().authorizedUids && isApprovedTeamMember(existing().teamId)));
+    }
+
+    match /resources/{resourceId} {
+      allow get: if isSignedIn() && isValidId(resourceId) && (
+        request.auth.uid in existing().authorizedUids || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.authorizedUids || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(resourceId) &&
+                       isValidResource(incoming()) &&
+                       (isAdmin() || (request.auth.uid in incoming().authorizedUids && isApprovedTeamMember(incoming().teamId)));
+
+      allow update: if isSignedIn() &&
+                       isValidId(resourceId) &&
+                       isValidResource(incoming()) &&
+                       incoming().teamId == existing().teamId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || (request.auth.uid in existing().authorizedUids && isApprovedTeamMember(existing().teamId)));
+    }
+
+    match /shelters/{shelterId} {
+      allow get: if isSignedIn() && isValidId(shelterId) && (
+        existing().verified == true ||
+        existing().createdByUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.verified == true ||
+        resource.data.createdByUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(shelterId) &&
+                       isValidShelter(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       (isAdmin() || isApprovedTeamMember(incoming().teamId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(shelterId) &&
+                       isValidShelter(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().teamId == existing().teamId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || isApprovedTeamMember(existing().teamId));
+    }
+
+    match /satelliteAnalyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && (
+        existing().createdByUid == request.auth.uid ||
+        request.auth.uid in existing().authorizedUids ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.createdByUid == request.auth.uid ||
+        request.auth.uid in resource.data.authorizedUids ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(analysisId) &&
+                       isValidSatelliteAnalysis(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       (isAdmin() || isApprovedTeamMember(incoming().teamId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(analysisId) &&
+                       isValidSatelliteAnalysis(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || isApprovedTeamMember(existing().teamId));
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recipientId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().senderId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().recipientId == existing().recipientId &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().recipientId == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+    }
+
+    match /caseMessages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (
+        request.auth.uid in existing().participantUids || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       isValidCaseMessage(incoming()) &&
+                       incoming().senderId == request.auth.uid &&
+                       request.auth.uid in incoming().participantUids &&
+                       exists(/databases/$(database)/documents/sosReports/$(incoming().sosId));
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        existing().actorId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.actorId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       isValidAuditLog(incoming()) &&
+                       incoming().actorId == request.auth.uid;
+    }
+  }
+}

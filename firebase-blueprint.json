@@ -1,0 +1,372 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized system administrator record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Admin verified email" },
+        "addedByUid": { "type": "string", "description": "UID of admin who granted role" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "email", "addedByUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile and language/role metadata",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "role": { "type": "string", "enum": ["CITIZEN", "RESCUE_TEAM", "ADMIN"] },
+        "teamId": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "te", "hi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "role", "teamId", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "RescueTeam": {
+      "title": "RescueTeam",
+      "description": "Registered and administrator-approved rescue response team",
+      "type": "object",
+      "properties": {
+        "teamName": { "type": "string" },
+        "jurisdictionId": { "type": "string" },
+        "jurisdictionName": { "type": "string" },
+        "village": { "type": "string" },
+        "ward": { "type": "string" },
+        "town": { "type": "string" },
+        "district": { "type": "string" },
+        "leaderId": { "type": "string" },
+        "memberIds": { "type": "array", "description": "Bounded list of member UIDs" },
+        "approvalStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "contactPhone": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "teamLat": { "type": "number" },
+        "teamLng": { "type": "number" },
+        "sharingLocation": { "type": "boolean" },
+        "lastLocationAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamName", "jurisdictionId", "jurisdictionName", "leaderId", "memberIds", "approvalStatus", "contactPhone", "sharingLocation", "createdAt", "updatedAt"]
+    },
+    "Jurisdiction": {
+      "title": "Jurisdiction",
+      "description": "Geographical jurisdiction boundaries and assigned rescue team",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["VILLAGE", "WARD", "TOWN", "DISTRICT", "CUSTOM"] },
+        "minLat": { "type": "number" },
+        "maxLat": { "type": "number" },
+        "minLng": { "type": "number" },
+        "maxLng": { "type": "number" },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "assignedTeamId": { "type": "string" },
+        "assignedTeamName": { "type": "string" },
+        "assignedMemberUids": { "type": "array" },
+        "ackTimeoutMinutes": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "type", "minLat", "maxLat", "minLng", "maxLng", "centerLat", "centerLng", "assignedTeamId", "assignedTeamName", "assignedMemberUids", "ackTimeoutMinutes", "active", "createdAt", "updatedAt"]
+    },
+    "SosReport": {
+      "title": "SosReport",
+      "description": "Real-time citizen emergency SOS report",
+      "type": "object",
+      "properties": {
+        "citizenId": { "type": "string" },
+        "citizenName": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "disasterType": { "type": "string" },
+        "assistanceTypes": { "type": "array" },
+        "peopleCount": { "type": "integer" },
+        "injuredPresent": { "type": "string", "enum": ["YES", "NO", "UNSURE"] },
+        "injuredCount": { "type": "integer" },
+        "urgentInjuryNotes": { "type": "string" },
+        "vulnerableGroups": { "type": "array" },
+        "additionalNotes": { "type": "string" },
+        "voiceTranscript": { "type": "string" },
+        "voiceAudioBase64": { "type": "string" },
+        "voiceDurationSec": { "type": "integer" },
+        "photoSummary": { "type": "string" },
+        "aiSummary": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "gpsAccuracy": { "type": "number" },
+        "nearbyAddress": { "type": "string" },
+        "locationSharingEnabled": { "type": "boolean" },
+        "lastLocationUpdate": { "type": "string", "format": "date-time" },
+        "priority": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "priorityScore": { "type": "integer" },
+        "priorityReason": { "type": "string" },
+        "priorityEvidence": { "type": "string" },
+        "priorityConfidence": { "type": "string" },
+        "priorityOverrideReason": { "type": "string" },
+        "jurisdictionId": { "type": "string" },
+        "assignedTeamId": { "type": "string" },
+        "assignedTeamName": { "type": "string" },
+        "authorizedUids": { "type": "array" },
+        "status": { "type": "string" },
+        "acceptedByUid": { "type": "string" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "dispatchedConfirmed": { "type": "boolean" },
+        "dispatchedAt": { "type": "string", "format": "date-time" },
+        "arrivedAt": { "type": "string", "format": "date-time" },
+        "completedConfirmed": { "type": "boolean" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "assistanceProvided": { "type": "string" },
+        "resourcesConsumed": { "type": "string" },
+        "remainingNeeds": { "type": "string" },
+        "closureOverrideReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["citizenId", "disasterType", "assistanceTypes", "peopleCount", "injuredPresent", "injuredCount", "latitude", "longitude", "gpsAccuracy", "locationSharingEnabled", "priority", "priorityScore", "assignedTeamId", "authorizedUids", "status", "dispatchedConfirmed", "completedConfirmed", "createdAt", "updatedAt"]
+    },
+    "MissingPersonCase": {
+      "title": "MissingPersonCase",
+      "description": "Restricted missing-person case linked to reporting citizen and assigned rescue team",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "personName": { "type": "string" },
+        "approximateAge": { "type": "string" },
+        "description": { "type": "string" },
+        "lastKnownLat": { "type": "number" },
+        "lastKnownLng": { "type": "number" },
+        "lastKnownAddress": { "type": "string" },
+        "lastSeenText": { "type": "string" },
+        "clothingDetails": { "type": "string" },
+        "reporterContact": { "type": "string" },
+        "additionalInfo": { "type": "string" },
+        "voiceTranscript": { "type": "string" },
+        "voiceAudioBase64": { "type": "string" },
+        "voiceDurationSec": { "type": "integer" },
+        "status": { "type": "string", "enum": ["REPORTED", "UNDER_INVESTIGATION", "SIGHTING_RECORDED", "FOUND_SAFE", "CLOSED"] },
+        "sightingNotes": { "type": "string" },
+        "assignedTeamId": { "type": "string" },
+        "authorizedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "description", "lastKnownLat", "lastKnownLng", "status", "assignedTeamId", "authorizedUids", "createdAt", "updatedAt"]
+    },
+    "RescueDispatch": {
+      "title": "RescueDispatch",
+      "description": "Persisted dispatch record linking rescue personnel and resources to an SOS",
+      "type": "object",
+      "properties": {
+        "sosId": { "type": "string" },
+        "teamId": { "type": "string" },
+        "authorizedUids": { "type": "array" },
+        "citizenId": { "type": "string" },
+        "assignedPersonnel": { "type": "string" },
+        "vehicleOrEquipment": { "type": "string" },
+        "assistanceCategory": { "type": "string" },
+        "assignedResourceIds": { "type": "array" },
+        "dispatchStatus": { "type": "string", "enum": ["ASSIGNED", "DISPATCHED", "EN_ROUTE", "ARRIVED", "COMPLETED"] },
+        "dispatchedAt": { "type": "string", "format": "date-time" },
+        "arrivedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sosId", "teamId", "authorizedUids", "citizenId", "assignedPersonnel", "dispatchStatus", "createdAt", "updatedAt"]
+    },
+    "RescueResource": {
+      "title": "RescueResource",
+      "description": "Real rescue team resource stock and deployment tracking",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string" },
+        "authorizedUids": { "type": "array" },
+        "category": { "type": "string" },
+        "label": { "type": "string" },
+        "availableQuantity": { "type": "integer" },
+        "allocatedQuantity": { "type": "integer" },
+        "locationLabel": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "availabilityStatus": { "type": "string", "enum": ["AVAILABLE", "LOW_STOCK", "DEPLOYED", "UNAVAILABLE"] },
+        "assignedSosId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "authorizedUids", "category", "label", "availableQuantity", "allocatedQuantity", "locationLabel", "availabilityStatus", "createdAt", "updatedAt"]
+    },
+    "SafeShelter": {
+      "title": "SafeShelter",
+      "description": "Verified safe shelter, hospital, or relief center",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "address": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "contactDetails": { "type": "string" },
+        "capacity": { "type": "integer" },
+        "occupancy": { "type": "integer" },
+        "operationalStatus": { "type": "string", "enum": ["OPEN", "LIMITED_CAPACITY", "FULL", "TEMPORARILY_CLOSED", "UNVERIFIED"] },
+        "facilities": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "verifiedByUid": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "teamId": { "type": "string" },
+        "lastVerifiedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "address", "latitude", "longitude", "capacity", "occupancy", "operationalStatus", "verified", "createdByUid", "teamId", "createdAt", "updatedAt"]
+    },
+    "SatelliteAnalysis": {
+      "title": "SatelliteAnalysis",
+      "description": "Saved Copernicus Sentinel-1/Sentinel-2 discovery and fusion assessment",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string" },
+        "authorizedUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "areaName": { "type": "string" },
+        "minLat": { "type": "number" },
+        "maxLat": { "type": "number" },
+        "minLng": { "type": "number" },
+        "maxLng": { "type": "number" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "disasterFocus": { "type": "string" },
+        "analysisMode": { "type": "string", "enum": ["OPTICAL_ONLY", "SAR_ONLY", "OPTICAL_SAR_FUSION"] },
+        "sourceProductIds": { "type": "array" },
+        "acquisitionDates": { "type": "array" },
+        "timeDifferenceHours": { "type": "number" },
+        "processingStatus": { "type": "string" },
+        "severity": { "type": "string", "enum": ["LOW", "MODERATE", "HIGH", "CRITICAL", "INSUFFICIENT_DATA"] },
+        "confidenceScore": { "type": "number" },
+        "affectedAreaSqKm": { "type": "number" },
+        "estimatedFloodedSqKm": { "type": "number" },
+        "methodology": { "type": "string" },
+        "limitations": { "type": "string" },
+        "overrideSeverity": { "type": "string" },
+        "overrideReason": { "type": "string" },
+        "resultsSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "authorizedUids", "createdByUid", "areaName", "minLat", "maxLat", "minLng", "maxLng", "analysisMode", "sourceProductIds", "acquisitionDates", "processingStatus", "severity", "confidenceScore", "methodology", "limitations", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app emergency notification record",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "sosId": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "senderId", "sosId", "type", "title", "message", "read", "createdAt"]
+    },
+    "CaseMessage": {
+      "title": "CaseMessage",
+      "description": "Case-specific message between citizen and authorized rescue team",
+      "type": "object",
+      "properties": {
+        "sosId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["CITIZEN", "RESCUE_TEAM", "ADMIN"] },
+        "senderName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "message": { "type": "string" },
+        "voiceAudioBase64": { "type": "string" },
+        "voiceDurationSec": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sosId", "senderId", "senderRole", "senderName", "participantUids", "message", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only operational audit trail",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "targetCollection", "targetId", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin registry"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile documents"
+    },
+    "/rescueTeams/{teamId}": {
+      "schema": { "$ref": "#/entities/RescueTeam" },
+      "description": "Rescue team registration, approval, and live location"
+    },
+    "/jurisdictions/{jurisdictionId}": {
+      "schema": { "$ref": "#/entities/Jurisdiction" },
+      "description": "Geographical jurisdiction coverage and team mapping"
+    },
+    "/sosReports/{sosId}": {
+      "schema": { "$ref": "#/entities/SosReport" },
+      "description": "Citizen emergency SOS reports"
+    },
+    "/missingPersons/{caseId}": {
+      "schema": { "$ref": "#/entities/MissingPersonCase" },
+      "description": "Missing-person reports with restricted visibility"
+    },
+    "/rescueDispatches/{dispatchId}": {
+      "schema": { "$ref": "#/entities/RescueDispatch" },
+      "description": "Rescue personnel and equipment dispatch records"
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/RescueResource" },
+      "description": "Rescue team resource inventory and allocations"
+    },
+    "/shelters/{shelterId}": {
+      "schema": { "$ref": "#/entities/SafeShelter" },
+      "description": "Verified safe shelters, hospitals, and relief camps"
+    },
+    "/satelliteAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/SatelliteAnalysis" },
+      "description": "Copernicus Sentinel-1/2 discovery and fusion results"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Targeted user notifications"
+    },
+    "/caseMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CaseMessage" },
+      "description": "Case-specific short text communication"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail"
+    }
+  }
+}

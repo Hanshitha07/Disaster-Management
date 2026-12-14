@@ -1,0 +1,1389 @@
+# MASTER BUILD PROMPT — ASTRA
+## Adaptive Situational Tracking & Rescue Assistance
+
+Act as a senior full-stack software engineer, UI/UX designer, geospatial engineer, disaster-management specialist, AI/ML engineer and cloud architect.
+
+Build a complete, functional, full-stack disaster-management and emergency-response application named **ASTRA (Adaptive Situational Tracking & Rescue Assistance)**.
+
+**Tagline:** Every Signal Matters. Every Life Counts.
+
+This must be a real, working application, not a static UI prototype, not a collection of disconnected pages, and not a demonstration populated with fake data.
+
+The application must support two independent users operating on two different physical mobile phones at the same time:
+
+- Phone 1: Citizen account.
+- Phone 2: Rescue Team account.
+
+When a citizen sends an SOS, the actual rescue-team phone must receive it through the backend in real time. All status updates, location changes, assignments and messages must synchronize between both phones.
+
+Do not use mock SOS requests, fake GPS locations, fabricated satellite images, fake rescue teams, invented resource availability or simulated emergency statistics. If a real external integration is unavailable, clearly identify it as unconfigured and provide a setup procedure rather than pretending it works.
+
+---
+
+# PART 1 — TECHNOLOGY AND ARCHITECTURE
+
+Build ASTRA as a responsive, mobile-first Progressive Web Application (PWA) that works on Android phones, iPhones and desktop browsers.
+
+Preferred technology stack:
+
+Frontend:
+- React.
+- TypeScript.
+- Vite.
+- Tailwind CSS.
+- Lucide icons.
+- Responsive mobile-first components.
+- PWA service worker for installation and offline support.
+
+Backend:
+- Firebase Authentication.
+- Cloud Firestore for persistent data.
+- Firebase real-time listeners for SOS synchronization.
+- Firebase Cloud Messaging for push notifications where supported.
+- Firebase Storage for photographs and attachments.
+- Secure server-side API endpoints for external integrations.
+- Firebase Security Rules for role-based data access.
+
+Maps and location:
+- Google Maps JavaScript API.
+- Browser Geolocation API.
+- Google Routes API where configured.
+- GPS coordinate storage in Firestore.
+- OpenStreetMap-based fallback if Google Maps is not configured, subject to appropriate tile-provider policies.
+
+Satellite data:
+- Copernicus Data Space Ecosystem.
+- Sentinel-1 SAR.
+- Sentinel-2 optical imagery.
+- STAC API for satellite product discovery.
+- A server-side geospatial processing pipeline for image analysis and fusion.
+
+AI:
+- Gemini API for structured emergency-report summarization, multilingual assistance and optional analysis of uploaded evidence.
+- Do not use generative AI to invent satellite observations or declare a location safe without evidence.
+
+IMPORTANT:
+Before implementation, identify the integrations requiring API keys, OAuth credentials, Firebase configuration or account registration.
+
+Use Google AI Studio's Firebase integration when prompted. Generate all required source files, backend endpoints, configuration templates, database rules and setup instructions.
+
+Never hardcode private API keys in frontend code or commit them into source files.
+
+Use server-side environment secrets for sensitive credentials.
+
+Create an .env.example file containing all required environment variable names and descriptions, without real credentials.
+
+If a required key is missing:
+1. Show an integration setup warning.
+2. Disable only the affected feature.
+3. Preserve all other working functionality.
+4. Never display fabricated data as a substitute.
+
+---
+
+# PART 2 — ASTRA LANDING PAGE AND ROLE SELECTION
+
+Create a beautiful, professional landing page.
+
+Brand:
+ASTRA
+
+Subtitle:
+Adaptive Situational Tracking & Rescue Assistance.
+
+Tagline:
+Every Signal Matters. Every Life Counts.
+
+Landing page should include:
+- ASTRA logo and branding.
+- A subtle animated earth/map background.
+- A concise description of the platform.
+- Language selection.
+- A connection-status indicator.
+- Two large role-selection cards.
+
+Card 1: CITIZEN
+Description: I need help or want to report an emergency.
+
+Card 2: RESCUE TEAM
+Description: I am part of an emergency response team.
+
+The role selection must lead to the appropriate authentication and dashboard.
+
+Do not allow ordinary citizen accounts to access rescue-team administrative functions.
+
+Rescue-team accounts must be registered and authorized by a team administrator. Provide a team registration and approval process.
+
+Support a separate administrator role for managing rescue-team membership, jurisdictions, resources and shelters.
+
+Provide a clearly visible emergency-use disclaimer that ASTRA coordinates reports and assistance but does not replace official emergency services.
+
+---
+
+# PART 3 — CITIZEN APPLICATION
+
+Design the citizen interface for people experiencing emergencies.
+
+The UI must be extremely simple, accessible, fast and usable by someone under stress.
+
+Use large buttons, clear icons, minimal text and high-contrast colors.
+
+## 3.1 Citizen registration and entry
+
+Allow:
+- Google sign-in.
+- Guest emergency reporting with minimal required information.
+- Optional name and contact number.
+- Preferred language.
+- Optional emergency contact.
+
+Do not force citizens to complete a long registration before sending an SOS.
+
+Guest reports must still receive a unique tracking ID.
+
+Prevent unnecessary personal-data collection.
+
+## 3.2 Network detection and adaptive interface
+
+Automatically estimate network conditions using available browser network information and actual request performance.
+
+Classify the connection as:
+
+LOW BANDWIDTH
+MEDIUM BANDWIDTH
+HIGH BANDWIDTH
+
+Also provide a manual Data Saver switch.
+
+LOW BANDWIDTH MODE:
+
+Show:
+- Simple text interface.
+- One-tap SOS.
+- Compact emergency forms.
+- GPS coordinates instead of heavy interactive maps.
+- No automatic image downloads.
+- Compressed payloads.
+- Minimal animations.
+- Retry and pending-sync indicators.
+- Offline draft storage.
+- A clear indicator of whether the SOS has reached the server.
+
+MEDIUM BANDWIDTH MODE:
+
+Show:
+- Lightweight interactive maps.
+- Emergency request forms.
+- Compressed photographs on demand.
+- Location sharing.
+- Rescue status tracking.
+
+HIGH BANDWIDTH MODE:
+
+Enable:
+- Full interactive maps.
+- Satellite map layers when available.
+- Photo and voice attachments.
+- Rich emergency information.
+- Detailed safe-location maps.
+
+Do not assume navigator.connection is available in every browser. Implement fallback connectivity checks.
+
+IMPORTANT: An SOS must never be blocked because of poor bandwidth. Queue the request locally when offline, show its pending status, and synchronize when connectivity returns. Clearly distinguish QUEUED, SENT, RECEIVED and ACKNOWLEDGED.
+
+Do not claim that an offline SOS has reached a rescue team.
+
+Provide an optional SMS fallback through a properly configured SMS gateway. Do not claim SMS was sent unless the provider confirms it.
+
+## 3.3 Citizen GPS and live location sharing
+
+When the citizen presses SOS or enables location sharing:
+
+1. Request explicit browser location permission.
+2. Obtain latitude and longitude.
+3. Capture GPS accuracy and timestamp.
+4. Display the detected location and allow manual correction.
+5. Allow the citizen to share a nearby address or landmark.
+6. Save coordinates to the actual SOS record.
+7. Share location with the assigned rescue team.
+8. Update the location periodically while sharing is active and the application is in the foreground.
+9. Stop sharing when the citizen disables it or the emergency is closed, according to consent settings.
+
+Show the citizen:
+- Current location.
+- GPS accuracy.
+- Last location update time.
+- Whether the location is being shared.
+- Whether the rescue team can access it.
+
+Provide an optional manually entered location if GPS is unavailable.
+
+Do not falsely promise continuous background GPS tracking in a normal browser. Explain that background tracking depends on device and platform permissions.
+
+## 3.4 Main emergency SOS
+
+Create a prominent red SOS button.
+
+When clicked, open an emergency reporting workflow.
+
+Ask the citizen:
+
+A. What type of disaster are you experiencing?
+
+Options:
+- Flood.
+- Cyclone.
+- Earthquake.
+- Landslide.
+- Fire.
+- Building collapse.
+- Severe storm.
+- Tsunami.
+- Industrial accident.
+- Other emergency.
+
+B. What assistance do you need?
+
+Allow multiple selections:
+- Rescue / evacuation.
+- Medical assistance.
+- Food.
+- Drinking water.
+- Shelter.
+- Medicines.
+- Baby supplies.
+- Elderly assistance.
+- Disability assistance.
+- Other.
+
+C. How many people need assistance?
+
+Allow selection or manual entry.
+
+D. Is anyone injured?
+
+- Yes.
+- No.
+- Not sure.
+
+If yes, ask the number of injured people and the type of urgent assistance required.
+
+E. Are children, elderly people, pregnant people or people with disabilities present?
+
+Allow optional selections without requiring sensitive personal details.
+
+F. Additional information.
+
+Allow short text, optional voice input and optional compressed photographs.
+
+G. Location.
+
+Automatically capture GPS with consent and allow manual adjustment.
+
+H. Submit SOS.
+
+Generate a unique SOS ID and persist the complete report in Firestore.
+
+Display a confirmation screen only after the backend confirms successful receipt.
+
+Show:
+- SOS reference number.
+- Submission time.
+- Assigned response team, if assigned.
+- Current status.
+- Location-sharing status.
+- Emergency contact options.
+
+## 3.5 Emergency voice reporting
+
+Provide a microphone button.
+
+Allow citizens to speak their emergency details rather than typing.
+
+Use browser speech recognition where supported.
+
+Support:
+- English.
+- Telugu.
+- Hindi.
+- Additional Indian languages through the selected speech service.
+
+Convert speech into text and let the citizen review it before submission.
+
+If browser speech recognition is unavailable, provide a clear fallback.
+
+Never automatically submit misunderstood speech without citizen confirmation.
+
+## 3.6 Multilingual interface
+
+Implement a language selector accessible from every citizen screen.
+
+Initially support:
+- English.
+- Telugu.
+- Hindi.
+
+Translate all essential UI labels, SOS categories, assistance options, status messages, instructions and error messages.
+
+Use translation files rather than hardcoding text throughout components.
+
+Allow the citizen to switch languages without losing an unfinished SOS report.
+
+## 3.7 Missing-person reporting
+
+Add a separate prominent option:
+
+REPORT A MISSING PERSON.
+
+Form fields:
+- Missing person's name (optional).
+- Approximate age.
+- Description.
+- Last known location.
+- Last seen date and time.
+- Clothing or identifiable characteristics.
+- Optional photograph.
+- Reporting person's contact details.
+- Additional information.
+
+Allow:
+- GPS location.
+- Manual address or nearby landmark.
+- Map pin selection.
+- Voice-based description.
+
+Create a separate missing-person case ID.
+
+Send the report to the appropriate jurisdiction's rescue team.
+
+Rescue teams must be able to update the case status and record verified sightings.
+
+Do not publicly expose sensitive missing-person information.
+
+## 3.8 Citizen safe-location information
+
+Display nearby verified:
+- Emergency shelters.
+- Relief camps.
+- Hospitals.
+- Medical centers.
+- Food distribution points.
+- Official evacuation centers.
+
+Show:
+- Name.
+- Address.
+- Distance.
+- Contact details where available.
+- Verified capacity if available.
+- Availability status.
+- Last verified timestamp.
+- Directions.
+
+Do not show an unverified place as a confirmed safe shelter.
+
+If no verified safe location is available, explicitly display that information and advise the citizen to follow official emergency instructions.
+
+## 3.9 Citizen SOS tracking
+
+Create a My Emergency Requests screen.
+
+Show every submitted SOS with:
+- SOS ID.
+- Disaster type.
+- Location.
+- Assistance requested.
+- Number of people.
+- Assigned team.
+- Current status.
+- Last updated time.
+
+Live status sequence:
+
+1. Draft.
+2. Queued (offline).
+3. Submitted.
+4. Received by rescue team.
+5. Acknowledged.
+6. Team assigned.
+7. Rescue team dispatched.
+8. Team on the way.
+9. Team arrived.
+10. Assistance in progress.
+11. Resolved.
+12. Closed.
+
+Also support cancellation, additional information and emergency updates.
+
+Citizens must be able to see status changes in real time.
+
+---
+
+# PART 4 — RESCUE TEAM APPLICATION
+
+Create a separate professional emergency command dashboard.
+
+The rescue team must be able to manage real SOS reports and resources, not simply view static cards.
+
+## 4.1 Rescue-team authentication
+
+Provide:
+- Authorized rescue-team login.
+- Team registration request.
+- Team administrator approval.
+- Team name.
+- Team ID.
+- Village/ward/town/district jurisdiction.
+- Team contact information.
+- Team leader.
+- Assigned members.
+- Available resources.
+
+Only approved team accounts can access their assigned operational dashboard.
+
+## 4.2 Area-based rescue-team assignment
+
+Implement geographical jurisdiction management.
+
+An administrator should be able to register rescue teams and assign:
+- Village.
+- Ward.
+- Town.
+- District.
+- Custom geographical boundary.
+
+When a citizen submits an SOS:
+
+1. Read the actual SOS coordinates.
+2. Determine the matching jurisdiction.
+3. Find the responsible rescue team.
+4. Create a notification and assignment.
+5. Deliver the SOS to that team's dashboard.
+6. Record delivery and acknowledgement timestamps.
+
+If no local team is available, escalate to a neighboring team or district-level team.
+
+Do not silently discard an SOS if a team cannot be found.
+
+Show an unassigned-emergency alert to authorized administrators.
+
+Implement a configurable acknowledgement timeout and escalation mechanism.
+
+## 4.3 Real-time SOS inbox
+
+The rescue team must receive real citizen reports through Firestore real-time listeners.
+
+Every incoming emergency card must contain:
+
+- SOS ID.
+- Citizen name or guest identifier.
+- Contact number if provided.
+- Disaster type.
+- Exact coordinates.
+- Nearby address.
+- GPS accuracy.
+- Number of people.
+- Number of injured people.
+- Assistance required.
+- Additional notes.
+- Attached images or voice transcripts.
+- Report timestamp.
+- Last location update.
+- Priority assessment.
+
+Sort reports using urgency and time.
+
+Provide filters:
+- Critical.
+- High.
+- Medium.
+- Low.
+- Unassigned.
+- Assigned.
+- In progress.
+- Completed.
+
+## 4.4 SOS acceptance and dispatch
+
+Each SOS must have action buttons:
+
+- ACCEPT REQUEST.
+- REJECT / ESCALATE.
+- ASSIGN TEAM.
+- DISPATCH.
+- MARK ARRIVED.
+- START ASSISTANCE.
+- MARK RESOLVED.
+- CLOSE CASE.
+
+When a rescue team accepts an SOS:
+
+- Update Firestore.
+- Notify the citizen.
+- Record the assigned team.
+- Record the accepting user.
+- Save the timestamp.
+
+When a team dispatches:
+
+- Select the responding personnel.
+- Select vehicle or equipment.
+- Select assistance category.
+- Record dispatch time.
+- Update the citizen's status.
+
+When the team arrives:
+- Record arrival time.
+- Update the citizen.
+- Allow notes and photographs.
+
+When the task is complete:
+- Record what assistance was provided.
+- Record resources consumed.
+- Record remaining needs.
+- Ask for closure confirmation.
+- Mark the case resolved and subsequently closed.
+
+Provide a required checkbox:
+
+[ ] Rescue team dispatched.
+
+Provide another checkbox:
+
+[ ] Assistance completed and location cleared.
+
+These must be actual persisted workflow fields, not decorative checkboxes.
+
+Do not allow a case to be marked resolved without appropriate confirmation or an authorized override with a reason.
+
+## 4.5 Resource dispatch management
+
+Implement a resource-management module.
+
+Resource categories:
+- Rescue personnel.
+- Medical teams.
+- Ambulances.
+- Boats.
+- Rescue vehicles.
+- Food supplies.
+- Drinking water.
+- Medicines.
+- First-aid kits.
+- Temporary shelters.
+- Emergency equipment.
+
+For each resource maintain:
+- Resource ID.
+- Category.
+- Available quantity.
+- Current location.
+- Availability.
+- Assigned SOS.
+- Responsible team.
+- Last updated timestamp.
+
+Example workflow:
+
+Citizen requests medical assistance.
+
+Rescue dashboard displays:
+MEDICAL ASSISTANCE REQUIRED.
+
+The operator can:
+1. Check available medical teams.
+2. Select an available medical team.
+3. Assign an ambulance if required.
+4. Add rescue personnel.
+5. Dispatch the combined response.
+6. Notify the citizen.
+7. Track response progress.
+
+For food and water:
+- Select available stock.
+- Allocate quantities.
+- Assign delivery personnel.
+- Update delivery status.
+- Record actual delivery.
+
+Never invent available resources or automatically decrement stock without recording an actual allocation.
+
+## 4.6 Live rescue operations map
+
+Create a full-screen interactive map.
+
+Show:
+- Citizen SOS locations.
+- Rescue team locations.
+- Active response vehicles where available.
+- Missing-person last-known locations, with appropriate permissions.
+- Verified hospitals.
+- Verified emergency shelters.
+- Verified evacuation centers.
+- Disaster-affected geographical areas.
+- Satellite analysis overlays.
+
+Use different map markers for each category.
+
+When a rescue operator selects an SOS marker, display its complete details.
+
+Provide:
+- Current citizen location.
+- Last GPS update.
+- Assigned rescue team.
+- Rescue team location.
+- Route to the emergency.
+- Estimated travel time when a routing service is available.
+- Directions.
+- Location-sharing status.
+
+Use real GPS updates from authenticated devices.
+
+Do not fabricate moving rescue-team markers.
+
+Allow rescue personnel to share their own location voluntarily while on duty.
+
+If live location is unavailable, show the last known position and its timestamp.
+
+## 4.7 Safe-location management
+
+Allow authorized rescue-team operators to:
+- Add a shelter.
+- Add a hospital.
+- Add an evacuation center.
+- Select coordinates on the map.
+- Enter its address.
+- Enter available capacity.
+- Enter current occupancy.
+- Set operational status.
+- Update available facilities.
+- Verify the location.
+- Publish it to citizens.
+
+Statuses:
+- Open.
+- Limited capacity.
+- Full.
+- Temporarily closed.
+- Unverified.
+
+Only authorized and verified locations should be presented as confirmed safe destinations.
+
+Allow rescue teams to send targeted evacuation and shelter notifications to citizens in affected geographical areas.
+
+---
+
+# PART 5 — SATELLITE INTELLIGENCE AND OPTICAL-SAR FUSION
+
+This is a major ASTRA capability.
+
+Create a separate section:
+
+ASTRA EARTH INTELLIGENCE.
+
+The rescue operator must be able to select a location on the map or enter a geographical area.
+
+Allow:
+- Draw area of interest.
+- Select an existing SOS region.
+- Select a village/ward/district.
+- Choose date range.
+- Search available satellite observations.
+
+## 5.1 Real satellite data integrations
+
+Use Copernicus Data Space Ecosystem STAC API.
+
+Endpoint:
+https://stac.dataspace.copernicus.eu/v1/
+
+Use available real collections:
+
+Sentinel-1 GRD:
+sentinel-1-grd
+
+Sentinel-2 Level-2A:
+sentinel-2-l2a
+
+Search for imagery intersecting the selected geographical area and date range.
+
+Retrieve actual product metadata.
+
+Show:
+- Satellite mission.
+- Product ID.
+- Acquisition date and time.
+- Processing level.
+- Cloud coverage when applicable.
+- Spatial resolution where known.
+- Data availability.
+- Processing status.
+- Source catalogue.
+
+Use authorized access and required OAuth credentials for protected product retrieval or processing services.
+
+Do not invent image URLs, observation dates or satellite products.
+
+## 5.2 Satellite selection interface
+
+Provide three selectable analysis modes:
+
+MODE A — OPTICAL ONLY
+
+Use Sentinel-2 imagery.
+
+Useful for:
+- Visible surface changes.
+- Damaged infrastructure.
+- Vegetation changes.
+- General affected-area assessment.
+
+Show a warning if cloud cover or image quality makes the imagery unsuitable.
+
+MODE B — SAR ONLY
+
+Use Sentinel-1 imagery.
+
+Useful for:
+- Flood inundation.
+- Surface changes.
+- Observation during cloudy conditions.
+- Nighttime data acquisition.
+
+Display the actual available SAR acquisition and processing details.
+
+MODE C — OPTICAL + SAR FUSION
+
+Combine suitable optical and SAR observations.
+
+Allow the rescue operator to select:
+- Optical imagery.
+- SAR imagery.
+- Combined fusion.
+
+Do not simply place two images side by side and label that AI fusion.
+
+Implement a genuine geospatial fusion workflow.
+
+The workflow should include:
+1. Data discovery.
+2. Acquisition selection.
+3. Preprocessing.
+4. Georeferencing and spatial alignment.
+5. Resolution handling.
+6. Optical cloud and quality assessment.
+7. SAR calibration and speckle handling where applicable.
+8. Feature extraction.
+9. Fusion or decision-level combination.
+10. Affected-area estimation.
+11. Confidence assessment.
+12. Exportable results.
+
+Keep processing configurable and document the algorithms used.
+
+Do not fuse observations from incompatible dates without clearly showing the time difference.
+
+## 5.3 Disaster-specific analysis
+
+Support:
+- Flood detection.
+- Landslide assessment.
+- Cyclone-related damage assessment.
+- Building damage indicators.
+- Road accessibility assessment.
+- General land-cover change.
+
+Do not claim that all disasters can be reliably classified using the same algorithm.
+
+For flood mapping, use appropriate SAR backscatter analysis and validated reference data.
+
+For building and road damage, use suitable optical/SAR features and trained models if available.
+
+If a trained model is not available, show the analysis as unavailable rather than claiming an AI prediction.
+
+## 5.4 Severity assessment
+
+Generate an evidence-based severity assessment for each selected area.
+
+Display:
+- Affected geographical area.
+- Estimated flooded area where applicable.
+- Potentially affected buildings.
+- Potentially affected roads.
+- Agricultural area affected where supported.
+- Observed surface changes.
+- Data freshness.
+- Confidence score.
+- Methodology.
+- Limitations.
+
+Classify:
+- LOW.
+- MODERATE.
+- HIGH.
+- CRITICAL.
+- INSUFFICIENT DATA.
+
+The severity calculation must be explainable and based on actual available observations and configured criteria.
+
+Do not equate satellite-derived damage estimates with confirmed casualties or exact human needs.
+
+Allow rescue operators to review and override the classification with a reason.
+
+Save all analysis results with the source product IDs and processing metadata.
+
+## 5.5 Satellite visualization
+
+Display:
+- Optical imagery.
+- SAR imagery.
+- Fused output.
+- Before/after comparison.
+- Affected-area overlay.
+- Legend.
+- Date and acquisition time.
+- Source attribution.
+- Confidence information.
+
+Provide a layer selector so operators can turn each layer on and off.
+
+If no satellite image exists for the selected date or area, show:
+"No suitable satellite observation found for this area and time range."
+
+Provide the nearest available observation as an explicitly dated alternative, not as live imagery.
+
+---
+
+# PART 6 — INTELLIGENT EMERGENCY PRIORITIZATION
+
+Build an explainable prioritization system.
+
+Consider:
+- Number of people requiring assistance.
+- Injured people.
+- Medical emergency.
+- Children or elderly people requiring help.
+- Flood depth or other measured disaster indicators, if available.
+- Accessibility.
+- Time since SOS submission.
+- Verified information from rescue teams.
+
+Produce:
+- Priority level.
+- Reason for priority.
+- Evidence used.
+- Data freshness.
+- Confidence.
+
+Do not use AI alone to make life-or-death decisions.
+
+Allow human rescue operators to change priorities and record reasons.
+
+Critical cases should receive clear visual attention.
+
+---
+
+# PART 7 — NOTIFICATIONS AND COMMUNICATION
+
+Implement actual communication between citizen and rescue team.
+
+Notifications:
+- New SOS received.
+- SOS acknowledged.
+- Rescue team assigned.
+- Team dispatched.
+- Team approaching.
+- Team arrived.
+- Medical team assigned.
+- Food/water delivery assigned.
+- Shelter information sent.
+- Emergency resolved.
+
+Support:
+- In-app notifications.
+- Firebase Cloud Messaging where supported.
+- Optional SMS gateway.
+- Optional email notifications.
+
+Create a case-specific communication channel.
+
+Allow the citizen and authorized assigned rescue personnel to exchange short messages.
+
+For poor networks, prioritize short text messages.
+
+Do not expose a citizen's emergency information to unrelated teams or users.
+
+---
+
+# PART 8 — EMERGENCY REPORTS AND DOCUMENTATION
+
+Create an operational reporting module.
+
+Allow rescue teams to generate and print reports.
+
+Report types:
+
+1. Individual SOS report.
+2. Daily emergency report.
+3. Village/ward situation report.
+4. Disaster severity report.
+5. Resource allocation report.
+6. Missing-person report.
+7. Completed rescue report.
+8. Unresolved emergency report.
+9. Satellite analysis report.
+
+Include:
+- ASTRA branding.
+- Report ID.
+- Date and time.
+- Geographical area.
+- Total reported emergencies.
+- Priority distribution.
+- Assistance categories.
+- Team assignments.
+- Resource utilization.
+- Resolved and pending cases.
+- Satellite analysis references where applicable.
+- Prepared by.
+- Approval field.
+
+Allow PDF download and browser printing.
+
+Provide filters for date, location, disaster type, team and status.
+
+Reports must be generated from actual Firestore records.
+
+---
+
+# PART 9 — DATABASE AND SECURITY
+
+Create a proper database schema.
+
+Suggested Firestore collections:
+
+users
+- userId
+- name
+- phone
+- email
+- role
+- preferredLanguage
+- createdAt
+
+rescueTeams
+- teamId
+- teamName
+- jurisdiction
+- leaderId
+- memberIds
+- approvalStatus
+- contactDetails
+
+jurisdictions
+- jurisdictionId
+- name
+- type
+- boundaries
+- assignedTeamIds
+
+sosReports
+- sosId
+- citizenId
+- disasterType
+- latitude
+- longitude
+- gpsAccuracy
+- nearbyAddress
+- peopleCount
+- injuredCount
+- assistanceTypes
+- priority
+- assignedTeamId
+- status
+- createdAt
+- updatedAt
+- lastLocationUpdate
+
+missingPersons
+- caseId
+- reporterId
+- description
+- lastKnownLocation
+- lastSeenAt
+- status
+- assignedTeamId
+
+rescueDispatches
+- dispatchId
+- sosId
+- teamId
+- assignedPersonnel
+- assignedResources
+- dispatchStatus
+- dispatchedAt
+- arrivedAt
+- completedAt
+
+resources
+- resourceId
+- teamId
+- category
+- availableQuantity
+- location
+- status
+
+shelters
+- shelterId
+- name
+- location
+- capacity
+- occupancy
+- operationalStatus
+- verified
+- lastVerifiedAt
+
+satelliteAnalyses
+- analysisId
+- areaOfInterest
+- sourceProducts
+- acquisitionDates
+- analysisMode
+- processingStatus
+- results
+- confidence
+- createdAt
+
+notifications
+- notificationId
+- recipientId
+- type
+- message
+- read
+- createdAt
+
+caseMessages
+- messageId
+- sosId
+- senderId
+- message
+- createdAt
+
+auditLogs
+- logId
+- actorId
+- action
+- targetId
+- timestamp
+- reason
+
+Implement secure Firestore rules.
+
+Security requirements:
+- Citizens can read their own emergency reports.
+- Citizens can create reports and update permitted fields.
+- Assigned rescue teams can read reports within their jurisdiction and assigned cases.
+- Rescue teams can update operational status and dispatch details only within authorized permissions.
+- Administrators can manage teams and jurisdiction assignments.
+- Only authorized users can publish verified shelters.
+- Missing-person information must have restricted access.
+- Users cannot assign themselves administrator or rescue-team roles.
+- Validate all important fields.
+- Never trust a client-supplied role or team assignment.
+- Keep audit records of important operational actions.
+
+Use server-side validation for sensitive actions.
+
+---
+
+# PART 10 — USER EXPERIENCE AND DESIGN
+
+Design ASTRA like a professional emergency-response application.
+
+Avoid a generic admin template.
+
+Visual identity:
+- Navy: #23314A.
+- Coral: #DB8084.
+- Slate: #8FA1B1.
+- Off-white: #F7F7F4.
+- White cards.
+- Charcoal text.
+- Red only for genuine emergency warnings.
+
+Use a clean, modern, accessible interface.
+
+Avoid purple and pink themes, dark-only interfaces and excessive animations.
+
+Citizen design:
+- Large SOS button.
+- Simple navigation.
+- Large touch targets.
+- Easy language switching.
+- Minimal forms.
+- Clear location indicator.
+- Clear network status.
+- Accessible voice reporting.
+
+Rescue design:
+- Professional command-center layout.
+- Map-focused dashboard.
+- Real-time SOS feed.
+- Clear priority indicators.
+- Resource management.
+- Satellite analysis.
+- Reports.
+
+Ensure responsiveness on 360px-wide mobile devices and desktop screens.
+
+Include loading states, empty states, error messages, retry actions, permission-denied messages and connection indicators.
+
+Never leave dead buttons or decorative controls that look functional but do nothing.
+
+---
+
+# PART 11 — REAL-TIME TWO-PHONE TESTING
+
+This requirement is extremely important.
+
+I will personally test ASTRA using two different physical phones.
+
+PHONE A:
+Open the deployed application in a browser.
+Sign in as a citizen.
+
+PHONE B:
+Open the same deployed application URL in another browser.
+Sign in using an authorized rescue-team account.
+
+Both devices must use the same Firebase project and production-like backend.
+
+Implement and verify the following workflow:
+
+TEST 1 — Citizen SOS
+
+1. Citizen opens the app.
+2. Selects CITIZEN.
+3. Grants location permission.
+4. Selects Flood.
+5. Requests Rescue and Medical assistance.
+6. Enters 4 people.
+7. Submits SOS.
+8. The system creates a real Firestore record.
+9. The correct rescue-team phone receives the SOS.
+10. The rescue team sees the same coordinates and assistance details.
+
+TEST 2 — Acceptance
+
+1. Rescue team clicks ACCEPT.
+2. Firestore updates the SOS.
+3. Citizen's phone receives the status update without refreshing.
+4. Citizen sees the assigned rescue team.
+
+TEST 3 — Dispatch
+
+1. Rescue team assigns a medical team and rescue personnel.
+2. Selects an available resource.
+3. Clicks DISPATCH.
+4. Citizen sees that the team has been dispatched.
+5. Dispatch time is stored.
+
+TEST 4 — Live location
+
+1. Citizen enables live location sharing.
+2. Citizen changes location or refreshes GPS.
+3. New coordinates are saved.
+4. Rescue dashboard updates the citizen's marker.
+5. Last update timestamp is visible.
+
+TEST 5 — Missing person
+
+1. Citizen creates a missing-person report.
+2. Rescue team receives it.
+3. Rescue team updates the case status.
+4. Citizen can see permitted status updates.
+
+TEST 6 — Safe location
+
+1. Rescue administrator creates a verified shelter.
+2. Publishes it.
+3. Citizen opens nearby safe locations.
+4. The same actual shelter appears on the citizen's phone.
+
+TEST 7 — Poor network
+
+1. Switch the citizen device to a poor or offline network.
+2. Enable Data Saver mode.
+3. Create an emergency report.
+4. Check that it is queued rather than falsely reported as delivered.
+5. Restore the network.
+6. Confirm synchronization.
+7. Check that the rescue team receives exactly one valid report.
+
+TEST 8 — Case completion
+
+1. Rescue team marks the team dispatched.
+2. Team arrives.
+3. Team records assistance.
+4. Team checks the dispatch and completion checkboxes.
+5. Team closes the case.
+6. Citizen receives the final status.
+7. The report is available for PDF generation.
+
+TEST 9 — Authorization
+
+1. Citizen attempts to access the rescue dashboard.
+2. Access must be denied.
+3. An unapproved team attempts to access rescue operations.
+4. Access must be denied.
+5. A rescue team attempts to access unrelated private cases.
+6. Access must be denied.
+
+Do not mark the project complete merely because the screens render.
+
+Verify the actual database operations, authentication, role permissions, real-time listeners, location synchronization and failure handling.
+
+---
+
+# PART 12 — IMPLEMENTATION RULES
+
+Follow these development rules strictly:
+
+1. Build the complete application, not just the landing page.
+2. Use reusable React components and a maintainable folder structure.
+3. Use TypeScript types for all major database objects.
+4. Use Firebase as the shared persistent backend.
+5. Use real-time Firestore listeners for citizen-rescue synchronization.
+6. Implement actual GPS permission handling.
+7. Implement real map integration.
+8. Implement real satellite catalogue discovery.
+9. Implement genuine data-processing integrations only when available.
+10. Do not hardcode sample emergency records.
+11. Do not invent rescue-team availability.
+12. Do not generate fake satellite imagery.
+13. Do not claim a notification or SMS was delivered without provider confirmation.
+14. Do not claim a rescue team has been dispatched without an actual recorded action.
+15. Do not expose secret keys.
+16. Provide clear error messages when external services fail.
+17. Ensure that all navigation buttons work.
+18. Ensure that all forms save and retrieve real data.
+19. Add database security rules.
+20. Add a README with complete setup and deployment instructions.
+
+Do not build all pages as one giant component.
+
+Suggested folder structure:
+
+src/
+  components/
+  pages/
+    Landing/
+    Citizen/
+    Rescue/
+    Admin/
+    EarthIntelligence/
+    Reports/
+  services/
+    firebase/
+    location/
+    network/
+    maps/
+    satellite/
+    notifications/
+  hooks/
+  contexts/
+  types/
+  utils/
+  locales/
+  styles/
+
+server/
+  routes/
+  services/
+  integrations/
+  satellite/
+  middleware/
+
+Also create:
+- .env.example
+- README.md
+- firestore.rules
+- firestore.indexes.json
+- PWA manifest
+- Service worker
+- Backend configuration
+- Setup and testing instructions
+
+---
+
+# PART 13 — BUILD IN PHASES AND VERIFY EACH PHASE
+
+Do not try to implement every external integration in one unverified step.
+
+PHASE 1:
+Build the complete responsive interface, landing page, role selection, citizen application and rescue-team dashboard.
+
+PHASE 2:
+Configure Firebase Authentication, Firestore, database structure, security rules and administrator approval.
+
+PHASE 3:
+Implement actual SOS submission, area-based team assignment and real-time two-phone communication.
+
+PHASE 4:
+Implement GPS, live location sharing, interactive maps, routing and safe-location management.
+
+PHASE 5:
+Implement adaptive bandwidth, offline queueing, multilingual interface, voice reporting and notifications.
+
+PHASE 6:
+Implement satellite discovery, Sentinel-1/Sentinel-2 metadata retrieval and optical/SAR analysis architecture.
+
+PHASE 7:
+Implement rescue resources, missing-person management, reports and PDF export.
+
+PHASE 8:
+Run end-to-end testing and fix every broken workflow.
+
+After each phase:
+- Run the application.
+- Check for compilation errors.
+- Check browser console errors.
+- Verify backend connectivity.
+- Verify database writes and reads.
+- Check mobile responsiveness.
+- Fix errors before proceeding.
+
+If a required external service cannot be configured automatically, stop and request the necessary credential or user action. Continue implementing independent features without fabricating its output.
+
+---
+
+# FINAL ACCEPTANCE CRITERIA
+
+ASTRA is considered successfully implemented only when:
+
+- Citizen and rescue-team roles work independently.
+- Both accounts can operate on two different phones.
+- A real citizen SOS reaches the correct rescue team.
+- The rescue team can accept, assign and dispatch a response.
+- Citizen status updates occur in real time.
+- GPS coordinates are shared with appropriate consent.
+- Network-aware and offline-pending workflows work correctly.
+- Missing-person reports reach authorized rescue teams.
+- Verified shelters can be published and viewed by citizens.
+- Resources can be assigned and tracked.
+- Reports can be generated from actual database records.
+- Satellite data can be discovered from a real source.
+- Optical, SAR and fusion modes correctly report availability and limitations.
+- Authentication and access control prevent unauthorized access.
+- No fake operational data is presented as real.
+- The deployed application works on both physical phones.
+
+**FIRST ACTION:** Begin building the complete ASTRA application in Google AI Studio Build mode.
+
+Start with the full project structure and the real Firebase backend. When the Firebase integration setup card appears, ask me to enable it.
+
+Then request any additional necessary credentials one integration at a time, explaining exactly where to obtain them and which features require them.
+
+Do not stop after creating a beautiful landing page. Continue implementing the citizen workflow, rescue workflow and real-time communication until the application is functional.
+
+Your objective is to deliver a working emergency-response coordination platform that can be demonstrated using two separate physical phones.

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.SatelliteAlt
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,9 +35,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,14 +49,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.location.OfflineMapData
 import com.example.core.network.BandwidthTier
 import com.example.core.theme.AstraBorder
 import com.example.core.theme.AstraCardWhite
@@ -71,6 +85,7 @@ import com.example.data.model.RescueTeam
 import com.example.data.model.SatelliteAnalysisRecord
 import com.example.data.model.SosReport
 import com.example.data.remote.SatelliteAnalysisMode
+import com.example.data.remote.SatellitePipelineResult
 import com.example.ui.components.AstraInteractiveMap
 import com.example.ui.components.MapBoundingBox
 import com.example.ui.components.MapPin
@@ -101,6 +116,12 @@ fun EarthIntelligenceSection(
     bandwidthTier: BandwidthTier,
     viewModel: RescueOpsViewModel
 ) {
+    LaunchedEffect(Unit) {
+        if (satState.result == null && !satState.loading) {
+            viewModel.runSatelliteAnalysis()
+        }
+    }
+
     // Header Banner
     Box(
         modifier = Modifier
@@ -127,7 +148,7 @@ fun EarthIntelligenceSection(
         ) {
             Column {
                 Text(
-                    text = "ASTRA EARTH INTELLIGENCE",
+                    text = "ASTRA OPTICAL + SAR INTELLIGENCE",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -146,18 +167,21 @@ fun EarthIntelligenceSection(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Area of Interest (AOI) & Observation Window", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
 
-            if (sosList.isNotEmpty() || jurisdictions.isNotEmpty()) {
-                Text("Quick-fill AOI & Run Optical + SAR Fusion:", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sosList.take(3).forEach { sos ->
-                        OutlinedButton(onClick = { viewModel.runFusionForSos(sos) }) {
-                            Text("Fuse SOS ${sos.id.take(6)} (${sos.disasterType})", style = MaterialTheme.typography.labelSmall)
-                        }
+            Text("Quick Regional Presets & Active SOS Fusion:", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OfflineMapData.jumpPresets.forEach { preset ->
+                    OutlinedButton(onClick = { viewModel.runFusionForPreset(preset) }) {
+                        Text(preset.label, style = MaterialTheme.typography.labelSmall)
                     }
-                    jurisdictions.take(3).forEach { jur ->
-                        OutlinedButton(onClick = { viewModel.setAoiFromJurisdiction(jur) }) {
-                            Text("Jur: ${jur.name}", style = MaterialTheme.typography.labelSmall)
-                        }
+                }
+                sosList.take(3).forEach { sos ->
+                    OutlinedButton(onClick = { viewModel.runFusionForSos(sos) }) {
+                        Text("Fuse SOS ${sos.id.take(6)} (${sos.disasterType})", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                jurisdictions.take(3).forEach { jur ->
+                    OutlinedButton(onClick = { viewModel.setAoiFromJurisdiction(jur) }) {
+                        Text("Jur: ${jur.name}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -168,6 +192,35 @@ fun EarthIntelligenceSection(
                 label = { Text("Area / Region Name") },
                 modifier = Modifier.fillMaxWidth()
             )
+            Text("Center Coordinates & Search Radius (auto-computes AOI box):", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = satState.centerLat,
+                    onValueChange = { viewModel.updateCenterRadiusInputs(centerLat = it, applyToBounds = true) },
+                    label = { Text("Center Lat") },
+                    modifier = Modifier.weight(1f).testTag("sat_center_lat_input")
+                )
+                OutlinedTextField(
+                    value = satState.centerLng,
+                    onValueChange = { viewModel.updateCenterRadiusInputs(centerLng = it, applyToBounds = true) },
+                    label = { Text("Center Lng") },
+                    modifier = Modifier.weight(1f).testTag("sat_center_lng_input")
+                )
+                OutlinedTextField(
+                    value = satState.radiusKm,
+                    onValueChange = { viewModel.updateCenterRadiusInputs(radiusKm = it, applyToBounds = true) },
+                    label = { Text("Radius km") },
+                    modifier = Modifier.weight(0.8f).testTag("sat_radius_km_input")
+                )
+            }
+            OutlinedButton(
+                onClick = { viewModel.setAoiFromDeviceGps() },
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sat_use_gps_btn")
+            ) {
+                Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Center AOI on Current Device GPS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = satState.minLat,
@@ -352,15 +405,95 @@ fun EarthIntelligenceSection(
                     }
                 }
 
-                if (result.fusionSummary.isNotBlank()) {
-                    Surface(
-                        color = AstraNavy.copy(alpha = 0.06f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, AstraNavy.copy(alpha = 0.25f))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Dual-Sensor Fusion Synthesis", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
+                // Interactive Optical <-> SAR Fusion Weighting Controls
+                Surface(
+                    color = AstraNavy.copy(alpha = 0.06f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AstraNavy.copy(alpha = 0.25f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.Tune, contentDescription = null, tint = AstraNavy, modifier = Modifier.size(18.dp))
+                                Text("Optical ↔ SAR AI Fusion Balance", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = AstraNavy)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Auto Cloud", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
+                                Switch(
+                                    checked = satState.autoCloudAdaptive,
+                                    onCheckedChange = { viewModel.toggleAutoCloudAdaptive(it) }
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                text = "Optical (Sentinel-2): ${satState.opticalWeightPct}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AstraEmerald
+                            )
+                            Text(
+                                text = "SAR (Sentinel-1): ${100 - satState.opticalWeightPct}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AstraMediumBlue
+                            )
+                        }
+                        Slider(
+                            value = satState.opticalWeightPct.toFloat(),
+                            onValueChange = { viewModel.setOpticalWeightPct(it.toInt()) },
+                            valueRange = 0f..100f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = AstraNavy,
+                                activeTrackColor = AstraEmerald,
+                                inactiveTrackColor = AstraMediumBlue
+                            ),
+                            modifier = Modifier.fillMaxWidth().testTag("optical_sar_fusion_slider")
+                        )
+                        Text(
+                            text = if (satState.opticalWeightPct >= 60) {
+                                "High-Optical weighting prioritizes true-color/NDWI clarity when sky cover is low."
+                            } else if (satState.opticalWeightPct <= 35) {
+                                "Cloud-penetrating SAR-heavy weighting uses C-band radar to map flood & debris under dense monsoon clouds."
+                            } else {
+                                "Balanced 50/50 Optical + SAR fusion blends multispectral water indices with all-weather radar backscatter."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AstraCharcoal
+                        )
+                        DualSensorSwathCanvas(result = result, opticalWeightPct = satState.opticalWeightPct)
+                        if (result.fusionSummary.isNotBlank()) {
                             Text(result.fusionSummary, style = MaterialTheme.typography.bodySmall, color = AstraCharcoal)
+                        }
+                        Button(
+                            onClick = { viewModel.generateAiOpticalSarBrief(sosList) },
+                            enabled = !satState.aiFusionLoading,
+                            colors = ButtonDefaults.buttonColors(containerColor = AstraCoral),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("generate_ai_fusion_brief_btn")
+                        ) {
+                            if (satState.aiFusionLoading) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                            } else {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Generate Gemini Optical + SAR AI Fusion Brief", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (!satState.aiFusionBrief.isNullOrBlank()) {
+                            Surface(
+                                color = AstraCardWhite,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, AstraCoral.copy(alpha = 0.45f))
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Gemini AI Optical+SAR Operational Brief", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
+                                    Text(satState.aiFusionBrief, style = MaterialTheme.typography.bodySmall, color = AstraCharcoal)
+                                }
+                            }
                         }
                     }
                 }
@@ -468,12 +601,12 @@ fun EarthIntelligenceSection(
                                 if (prod.isDatedAlternative) {
                                     Text("Dated reference observation (fallback window)", style = MaterialTheme.typography.labelSmall, color = AstraHighAmber)
                                 }
-                                if (bandwidthTier == BandwidthTier.HIGH_BANDWIDTH && !prod.thumbnailUrl.isNullOrBlank()) {
+                                if (bandwidthTier != BandwidthTier.OFFLINE && !prod.thumbnailUrl.isNullOrBlank()) {
                                     AsyncImage(
                                         model = prod.thumbnailUrl,
                                         contentDescription = "Copernicus quicklook preview for ${prod.id}",
                                         contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxWidth().height(110.dp)
+                                        modifier = Modifier.fillMaxWidth().height(120.dp)
                                     )
                                 }
                             }
@@ -530,6 +663,104 @@ fun EarthIntelligenceSection(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DualSensorSwathCanvas(result: SatellitePipelineResult, opticalWeightPct: Int) {
+    val optCount = result.opticalProducts.size
+    val sarCount = result.sarProducts.size
+    val minCloud = result.opticalProducts.mapNotNull { it.cloudCoverage }.minOrNull()
+    val confidenceFraction = (result.confidenceScore / 100.0).toFloat().coerceIn(0.15f, 1f)
+    val optFactor = (opticalWeightPct / 100f).coerceIn(0.05f, 0.95f)
+    val sarFactor = (1f - optFactor).coerceIn(0.05f, 0.95f)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("OPTICAL ($opticalWeightPct%)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AstraEmerald)
+            Text("SAR (${100 - opticalWeightPct}%)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AstraMediumBlue)
+            Text("FUSED AOI (${result.confidenceScore.toInt()}%)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0E1B2B))
+        ) {
+            val panelGap = 8.dp.toPx()
+            val panelW = (size.width - panelGap * 2f) / 3f
+            val panelH = size.height
+
+            // Panel 1: Optical S2 Swath
+            drawRoundRect(
+                color = Color(0xFF143129),
+                topLeft = Offset(0f, 0f),
+                size = Size(panelW, panelH),
+                cornerRadius = CornerRadius(8.dp.toPx())
+            )
+            drawRect(
+                color = AstraEmerald.copy(alpha = (if (optCount > 0) 0.75f else 0.35f) * optFactor + 0.1f),
+                topLeft = Offset(panelW * 0.14f, panelH * 0.16f),
+                size = Size(panelW * 0.72f, panelH * 0.68f)
+            )
+            val cloudAlpha = ((minCloud ?: 20.0) / 100.0).toFloat().coerceIn(0.05f, 0.7f)
+            drawCircle(
+                color = Color.White.copy(alpha = cloudAlpha),
+                radius = panelW * 0.18f,
+                center = Offset(panelW * 0.62f, panelH * 0.36f)
+            )
+
+            // Panel 2: SAR S1 Radar Swath
+            val p2X = panelW + panelGap
+            drawRoundRect(
+                color = Color(0xFF112642),
+                topLeft = Offset(p2X, 0f),
+                size = Size(panelW, panelH),
+                cornerRadius = CornerRadius(8.dp.toPx())
+            )
+            val scanColor = AstraMediumBlue.copy(alpha = (if (sarCount > 0) 0.85f else 0.4f) * sarFactor + 0.15f)
+            for (i in 1..6) {
+                val y = panelH * (i / 7f)
+                drawLine(
+                    color = scanColor,
+                    start = Offset(p2X + panelW * 0.12f, y),
+                    end = Offset(p2X + panelW * 0.88f, y - 6f),
+                    strokeWidth = 2.dp.toPx()
+                )
+            }
+
+            // Panel 3: Fused Optical + SAR AOI Composite scaled by slider weights
+            val p3X = (panelW + panelGap) * 2f
+            drawRoundRect(
+                color = Color(0xFF1A2538),
+                topLeft = Offset(p3X, 0f),
+                size = Size(panelW, panelH),
+                cornerRadius = CornerRadius(8.dp.toPx())
+            )
+            drawRect(
+                color = AstraEmerald.copy(alpha = (0.75f * optFactor * confidenceFraction).coerceIn(0.08f, 0.85f)),
+                topLeft = Offset(p3X + panelW * 0.15f, panelH * 0.18f),
+                size = Size(panelW * 0.70f, panelH * 0.64f)
+            )
+            drawRect(
+                color = AstraMediumBlue.copy(alpha = (0.75f * sarFactor * confidenceFraction).coerceIn(0.08f, 0.85f)),
+                topLeft = Offset(p3X + panelW * 0.22f, panelH * 0.26f),
+                size = Size(panelW * 0.56f, panelH * 0.48f)
+            )
+            drawRect(
+                color = AstraCoral,
+                topLeft = Offset(p3X + panelW * 0.15f, panelH * 0.18f),
+                size = Size(panelW * 0.70f, panelH * 0.64f),
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                )
+            )
         }
     }
 }

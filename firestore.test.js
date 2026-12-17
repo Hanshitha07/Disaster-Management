@@ -168,9 +168,18 @@ test("Email spoofing test: unverified admin email is rejected", async () => {
 });
 
 test("Two-phone workflow: Rescue team registration, Admin approval, Citizen SOS, Dispatch, Completion", async () => {
-  const rescueDb = testEnv.authenticatedContext(RESCUE_UID).firestore();
-  const unapprovedDb = testEnv.authenticatedContext(UNAPPROVED_UID).firestore();
-  const citizenDb = testEnv.authenticatedContext(CITIZEN_UID).firestore();
+  const rescueDb = testEnv.authenticatedContext(RESCUE_UID, {
+    email: "leader@ndrf.gov.in",
+    email_verified: true,
+  }).firestore();
+  const unapprovedDb = testEnv.authenticatedContext(UNAPPROVED_UID, {
+    email: "lead2@sdma.gov.in",
+    email_verified: true,
+  }).firestore();
+  const citizenDb = testEnv.authenticatedContext(CITIZEN_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
   const bobDb = testEnv.authenticatedContext(CITIZEN_BOB_UID).firestore();
   const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
     email: ADMIN_EMAIL,
@@ -360,7 +369,10 @@ test("Two-phone workflow: Rescue team registration, Admin approval, Citizen SOS,
 });
 
 test("Verified Shelters & Restricted Missing Persons", async () => {
-  const rescueDb = testEnv.authenticatedContext(RESCUE_UID).firestore();
+  const rescueDb = testEnv.authenticatedContext(RESCUE_UID, {
+    email: "leader@ndrf.gov.in",
+    email_verified: true,
+  }).firestore();
   const citizenDb = testEnv.authenticatedContext(CITIZEN_UID).firestore();
   const bobDb = testEnv.authenticatedContext(CITIZEN_BOB_UID).firestore();
   const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
@@ -461,8 +473,14 @@ test("Verified Shelters & Restricted Missing Persons", async () => {
 });
 
 test("Verified rescue responder can view & claim UNASSIGNED citizen SOS; unauthorized users denied", async () => {
-  const rescueDb = testEnv.authenticatedContext(RESCUE_UID).firestore();
-  const unapprovedDb = testEnv.authenticatedContext(UNAPPROVED_UID).firestore();
+  const rescueDb = testEnv.authenticatedContext(RESCUE_UID, {
+    email: "leader@ndrf.gov.in",
+    email_verified: true,
+  }).firestore();
+  const unapprovedDb = testEnv.authenticatedContext(UNAPPROVED_UID, {
+    email: "lead2@sdma.gov.in",
+    email_verified: true,
+  }).firestore();
   const citizenDb = testEnv.authenticatedContext(CITIZEN_UID).firestore();
   const bobDb = testEnv.authenticatedContext(CITIZEN_BOB_UID).firestore();
   const t0 = pastDate(8000);
@@ -538,5 +556,133 @@ test("Verified rescue responder can view & claim UNASSIGNED citizen SOS; unautho
       updatedAt: pastDate(1000),
     })
   );
+});
+
+test("South Indian languages (ta/ml/kn), Official Gov Email Gate, and Citizen live tracking of approved Rescue Team", async () => {
+  const citizenGmailDb = testEnv.authenticatedContext(CITIZEN_UID, {
+    email: "personal.citizen@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const rescueGovDb = testEnv.authenticatedContext(RESCUE_UID, {
+    email: "commander@tnsdma.gov.in",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const t0 = pastDate(8000);
+
+  // Tamil language preference succeeds; invalid language rejected
+  await assertSucceeds(
+    citizenGmailDb.collection("users").doc(CITIZEN_UID).set({
+      userId: CITIZEN_UID,
+      name: "Karthik",
+      role: "CITIZEN",
+      teamId: "",
+      preferredLanguage: "ta",
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+  await assertSucceeds(
+    citizenGmailDb.collection("users").doc(CITIZEN_UID).update({
+      preferredLanguage: "ml",
+      updatedAt: pastDate(4000),
+    })
+  );
+  await assertSucceeds(
+    citizenGmailDb.collection("users").doc(CITIZEN_UID).update({
+      preferredLanguage: "kn",
+      updatedAt: pastDate(2000),
+    })
+  );
+  await assertFails(
+    citizenGmailDb.collection("users").doc(CITIZEN_UID).update({
+      preferredLanguage: "zz",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Personal @gmail.com user CANNOT register a rescue team (neither without contactEmail nor with @gmail.com contactEmail)
+  await assertFails(
+    citizenGmailDb.collection("rescueTeams").doc("team_fake").set({
+      teamName: "Fake Citizen Unit",
+      jurisdictionId: "jur_guindy",
+      jurisdictionName: "Guindy Sector",
+      leaderId: CITIZEN_UID,
+      memberIds: [CITIZEN_UID],
+      approvalStatus: "PENDING",
+      contactPhone: "+91100",
+      sharingLocation: false,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+  await assertFails(
+    citizenGmailDb.collection("rescueTeams").doc("team_fake_gmail").set({
+      teamName: "Fake Gmail Unit",
+      jurisdictionId: "jur_guindy",
+      jurisdictionName: "Guindy Sector",
+      leaderId: CITIZEN_UID,
+      memberIds: [CITIZEN_UID],
+      approvalStatus: "PENDING",
+      contactPhone: "+91100",
+      contactEmail: "citizen@gmail.com",
+      sharingLocation: false,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+
+  // Custom non-Gmail rescue domain/email (e.g. name.rescue1.com) CAN submit a PENDING team registration
+  await assertSucceeds(
+    citizenGmailDb.collection("rescueTeams").doc("team_custom_domain").set({
+      teamName: "Custom Rescue Unit 1",
+      jurisdictionId: "jur_guindy",
+      jurisdictionName: "Guindy Sector",
+      leaderId: CITIZEN_UID,
+      memberIds: [CITIZEN_UID],
+      approvalStatus: "PENDING",
+      contactPhone: "+91108",
+      contactEmail: "name.rescue1.com",
+      sharingLocation: false,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+
+  // Verified official gov / custom account CAN register a rescue team
+  await assertSucceeds(
+    rescueGovDb.collection("rescueTeams").doc("team_guindy").set({
+      teamName: "TNSDMA Guindy Rapid Unit",
+      jurisdictionId: "jur_guindy",
+      jurisdictionName: "Guindy - Anna Univ",
+      leaderId: RESCUE_UID,
+      memberIds: [RESCUE_UID],
+      approvalStatus: "PENDING",
+      contactPhone: "+91441070",
+      sharingLocation: false,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+
+  // Citizen CANNOT get PENDING team, and CANNOT list teams
+  await assertFails(citizenGmailDb.collection("rescueTeams").doc("team_guindy").get());
+  await assertFails(citizenGmailDb.collection("rescueTeams").get());
+
+  // After Government Admin approves team, Citizen CAN get the specific approved team doc for live GPS tracking
+  await assertSucceeds(
+    adminDb.collection("rescueTeams").doc("team_guindy").update({
+      approvalStatus: "APPROVED",
+      teamLat: 13.0109,
+      teamLng: 80.2354,
+      sharingLocation: true,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(citizenGmailDb.collection("rescueTeams").doc("team_guindy").get());
+  await assertFails(citizenGmailDb.collection("rescueTeams").get());
 });
 

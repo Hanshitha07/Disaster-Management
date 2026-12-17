@@ -81,6 +81,8 @@ fun RescueSosDetailDialog(
     sos: SosReport,
     strings: AstraStrings,
     activeTeam: RescueTeam?,
+    allTeams: List<RescueTeam> = emptyList(),
+    isAdmin: Boolean = false,
     availableResources: List<RescueResource>,
     aiLoading: Boolean,
     preferredLangCode: String,
@@ -88,6 +90,7 @@ fun RescueSosDetailDialog(
     viewModel: RescueOpsViewModel,
     onOpenChat: () -> Unit,
     onRunOpticalSarFusion: () -> Unit,
+    onOpenAdminPortal: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -270,6 +273,97 @@ fun RescueSosDetailDialog(
 
                 HorizontalDivider(color = AstraBorder)
 
+                // Prominent Rescue Team Assignment Card (Admin or Responder Claim)
+                if (sos.status !in listOf("CLOSED", "CANCELLED")) {
+                    val approvedTeams = allTeams.filter { it.approvalStatus == "APPROVED" }
+                    val isUnassigned = sos.assignedTeamId.isBlank() || sos.assignedTeamId == "UNASSIGNED"
+                    Surface(
+                        color = if (isUnassigned) AstraHighAmberBg else AstraEmeraldBg.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (isUnassigned) AstraHighAmber else AstraEmerald.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Assign Rescue Team",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AstraNavy
+                            )
+                            Text(
+                                text = if (isUnassigned) {
+                                    "Current Team: UNASSIGNED — Assign a rescue team below."
+                                } else {
+                                    "Assigned Team: ${sos.assignedTeamName.ifBlank { sos.assignedTeamId }}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AstraCharcoal
+                            )
+                            if (isAdmin) {
+                                if (approvedTeams.isEmpty()) {
+                                    Text(
+                                        text = "No approved rescue teams yet. Open Admin Portal to approve a team or create a jurisdiction.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AstraMutedText
+                                    )
+                                    if (onOpenAdminPortal != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenAdminPortal()
+                                            },
+                                            modifier = Modifier.fillMaxWidth().testTag("dialog_open_admin_assign_btn")
+                                        ) {
+                                            Text("Open Admin Team Governance", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                } else {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        approvedTeams.forEach { team ->
+                                            val isCurrent = sos.assignedTeamId == team.id
+                                            Button(
+                                                onClick = {
+                                                    viewModel.adminAssignSosToTeam(
+                                                        sosId = sos.id,
+                                                        team = team,
+                                                        reason = "Assigned via SOS Tactical Detail",
+                                                        currentStatus = sos.status
+                                                    )
+                                                },
+                                                enabled = !isCurrent,
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (isCurrent) AstraEmerald else AstraNavy
+                                                ),
+                                                modifier = Modifier.testTag("dialog_assign_team_${team.id}")
+                                            ) {
+                                                Text(
+                                                    text = if (isCurrent) "Assigned: ${team.teamName}" else "Assign ${team.teamName}",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (activeTeam != null && isUnassigned) {
+                                Button(
+                                    onClick = {
+                                        viewModel.adminAssignSosToTeam(
+                                            sosId = sos.id,
+                                            team = activeTeam,
+                                            reason = "Claimed by ${activeTeam.teamName}",
+                                            currentStatus = sos.status
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AstraNavy),
+                                    modifier = Modifier.fillMaxWidth().testTag("claim_unassigned_sos_btn")
+                                ) {
+                                    Text("Assign to My Team (${activeTeam.teamName})", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Stage Workflow Controls
                 if (sos.status in listOf("SUBMITTED", "RECEIVED", "TEAM_ASSIGNED")) {
                     Button(
@@ -281,8 +375,14 @@ fun RescueSosDetailDialog(
                     }
                 }
 
-                if (sos.status !in listOf("DISPATCHED", "EN_ROUTE", "ARRIVED", "ASSISTANCE_IN_PROGRESS", "RESOLVED", "CLOSED", "CANCELLED")) {
-                    Text("Assign & Dispatch Rescue Team", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = AstraNavy)
+                if (sos.status !in listOf("RESOLVED", "CLOSED", "CANCELLED")) {
+                    val alreadyDispatched = sos.status in listOf("DISPATCHED", "EN_ROUTE", "ARRIVED", "ASSISTANCE_IN_PROGRESS")
+                    Text(
+                        text = if (alreadyDispatched) "Update Dispatch / Personnel & Vehicle" else "Assign & Dispatch Rescue Team (Personnel & Vehicle)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = AstraNavy
+                    )
                     OutlinedTextField(value = personnel, onValueChange = { personnel = it }, label = { Text("Assigned Personnel / Unit Name") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = vehicle, onValueChange = { vehicle = it }, label = { Text("Vehicle / Boat / Ambulance") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Assistance Category") }, modifier = Modifier.fillMaxWidth())
@@ -324,7 +424,7 @@ fun RescueSosDetailDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = AstraEmerald),
                         modifier = Modifier.fillMaxWidth().testTag("dispatch_sos_btn")
                     ) {
-                        Text("DISPATCH RESCUE TEAM", fontWeight = FontWeight.Bold)
+                        Text(if (alreadyDispatched) "UPDATE DISPATCH UNIT" else "DISPATCH RESCUE TEAM", fontWeight = FontWeight.Bold)
                     }
                 }
 

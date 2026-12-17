@@ -46,12 +46,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.AstraStrings
+import com.example.core.location.OfflineMapData
 import com.example.core.theme.AstraBorder
 import com.example.core.theme.AstraCardWhite
 import com.example.core.theme.AstraCharcoal
 import com.example.core.theme.AstraEmerald
+import com.example.core.theme.AstraEmeraldBg
 import com.example.core.theme.AstraEmergencyRed
 import com.example.core.theme.AstraEmergencyRedBg
+import com.example.core.theme.AstraHighAmber
+import com.example.core.theme.AstraHighAmberBg
 import com.example.core.theme.AstraMutedText
 import com.example.core.theme.AstraNavy
 import com.example.core.theme.AstraOffWhite
@@ -60,6 +64,7 @@ import com.example.ui.components.PriorityBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.viewmodel.AstraSessionState
 import com.example.ui.viewmodel.RescueOpsViewModel
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,7 +96,7 @@ fun AdminPortalScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             AstraTopBar(
-                portalLabel = "ADMIN GOVERNANCE",
+                portalLabel = "GOVERNMENT AUTHORITY",
                 language = session.language,
                 strings = strings,
                 bandwidthTier = session.networkStatus.tier,
@@ -120,8 +125,8 @@ fun AdminPortalScreen(
                 if (!session.isAdmin) {
                     Surface(color = AstraEmergencyRedBg, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, AstraEmergencyRed)) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Admin Access Restricted", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AstraEmergencyRed)
-                            Text("Only verified Admin accounts can approve rescue teams or modify jurisdictions.", style = MaterialTheme.typography.bodySmall)
+                            Text("Government Authority Access Restricted", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AstraEmergencyRed)
+                            Text("Only verified Government Authority / Admin accounts can approve rescue agencies, assign teams to SOS alerts, or modify jurisdictions.", style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(onClick = onSwitchPortal) { Text("Back to Home") }
                         }
                     }
@@ -129,46 +134,115 @@ fun AdminPortalScreen(
                 }
 
                 val approvedTeams = allTeams.filter { it.approvalStatus == "APPROVED" }
-                val unassignedSos = sosReports.filter {
-                    it.assignedTeamId == "UNASSIGNED" && it.status !in listOf("CLOSED", "CANCELLED")
-                }
+                val activeSos = sosReports.filter { it.status !in listOf("CLOSED", "CANCELLED") }
+                val unassignedSos = activeSos.filter { it.assignedTeamId.isBlank() || it.assignedTeamId == "UNASSIGNED" }
+                var showOnlyUnassigned by remember { mutableStateOf(false) }
+                val sosForAssignment = if (showOnlyUnassigned) unassignedSos else activeSos
 
-                // Unassigned SOS Alert Banner
-                if (unassignedSos.isNotEmpty()) {
-                    Surface(color = AstraEmergencyRedBg, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AstraEmergencyRed)) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = AstraEmergencyRed)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("UNASSIGNED SOS ALERTS (${unassignedSos.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraEmergencyRed)
+                // Always-visible Assign Rescue Team to SOS Reports Card
+                Surface(
+                    color = if (unassignedSos.isNotEmpty()) AstraEmergencyRedBg else AstraCardWhite,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, if (unassignedSos.isNotEmpty()) AstraEmergencyRed else AstraNavy)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = if (unassignedSos.isNotEmpty()) AstraEmergencyRed else AstraNavy
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Assign Rescue Team to SOS Reports",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (unassignedSos.isNotEmpty()) AstraEmergencyRed else AstraNavy
+                                )
+                                Text(
+                                    text = "Unassigned: ${unassignedSos.size} • Total Active SOS: ${activeSos.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AstraMutedText
+                                )
                             }
-                            unassignedSos.forEach { sos ->
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        }
+
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = !showOnlyUnassigned,
+                                onClick = { showOnlyUnassigned = false },
+                                label = { Text("All Active (${activeSos.size})", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = showOnlyUnassigned,
+                                onClick = { showOnlyUnassigned = true },
+                                label = { Text("Unassigned (${unassignedSos.size})", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+
+                        if (sosForAssignment.isEmpty()) {
+                            Text(
+                                text = if (activeSos.isEmpty()) {
+                                    "No active SOS reports yet. Once a citizen sends an SOS, you can assign or reassign any approved rescue team here."
+                                } else {
+                                    "No unassigned SOS alerts — tap 'All Active' above to reassign teams."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AstraMutedText
+                            )
+                        } else {
+                            sosForAssignment.forEach { sos ->
+                                val isUnassigned = sos.assignedTeamId.isBlank() || sos.assignedTeamId == "UNASSIGNED"
+                                Surface(
+                                    color = AstraCardWhite,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (isUnassigned) AstraHighAmber else AstraBorder)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text("${sos.disasterType} (${sos.peopleCount} people)", fontWeight = FontWeight.Bold)
-                                        PriorityBadge(sos.priority, sos.priorityScore)
-                                    }
-                                    if (approvedTeams.isEmpty()) {
-                                        Text("Approve a rescue team below to assign.", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
-                                    } else if (approvedTeams.size == 1) {
-                                        Button(
-                                            onClick = { viewModel.adminAssignSosToTeam(sos.id, approvedTeams.first(), "Admin emergency dispatch assignment") },
-                                            colors = ButtonDefaults.buttonColors(containerColor = AstraNavy)
-                                        ) { Text("Assign ${approvedTeams.first().teamName}", style = MaterialTheme.typography.labelSmall) }
-                                    } else {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            approvedTeams.take(4).forEach { team ->
-                                                Button(
-                                                    onClick = { viewModel.adminAssignSosToTeam(sos.id, team, "Admin emergency dispatch assignment") },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = AstraNavy)
-                                                ) { Text("Assign ${team.teamName}", style = MaterialTheme.typography.labelSmall) }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("${sos.disasterType} • ${sos.peopleCount} people", fontWeight = FontWeight.Bold, color = AstraNavy)
+                                            PriorityBadge(sos.priority, sos.priorityScore)
+                                        }
+                                        Text(
+                                            text = "Current Team: ${if (isUnassigned) "UNASSIGNED" else sos.assignedTeamName.ifBlank { sos.assignedTeamId }} • ${sos.nearbyAddress.ifBlank { String.format(Locale.US, "%.4f, %.4f", sos.latitude, sos.longitude) }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isUnassigned) AstraEmergencyRed else AstraCharcoal
+                                        )
+                                        if (approvedTeams.isEmpty()) {
+                                            Text("Approve a rescue team below to assign.", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
+                                        } else {
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                approvedTeams.take(6).forEach { team ->
+                                                    val isCurrent = sos.assignedTeamId == team.id
+                                                    Button(
+                                                        onClick = {
+                                                            viewModel.adminAssignSosToTeam(
+                                                                sosId = sos.id,
+                                                                team = team,
+                                                                reason = "Admin dispatch assignment",
+                                                                currentStatus = sos.status
+                                                            )
+                                                        },
+                                                        enabled = !isCurrent,
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = if (isCurrent) AstraEmerald else AstraNavy
+                                                        ),
+                                                        modifier = Modifier.testTag("admin_assign_${sos.id}_${team.id}")
+                                                    ) {
+                                                        Text(
+                                                            text = if (isCurrent) "Assigned: ${team.teamName}" else "Assign ${team.teamName}",
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -228,6 +302,23 @@ fun AdminPortalScreen(
                 Surface(color = AstraCardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, AstraBorder)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Create / Assign Jurisdiction Coverage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AstraNavy)
+                        Text("Quick Regional Presets (Guindy 20km / Guntur–Vijayawada–Amaravati):", style = MaterialTheme.typography.labelSmall, color = AstraMutedText)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OfflineMapData.jumpPresets.forEach { preset ->
+                                OutlinedButton(
+                                    onClick = {
+                                        jurName = preset.label
+                                        jurType = if (preset.id == "corridor" || preset.id == "guindy_chennai") "DISTRICT" else "TOWN"
+                                        minLat = String.format(Locale.US, "%.4f", preset.minLat)
+                                        maxLat = String.format(Locale.US, "%.4f", preset.maxLat)
+                                        minLng = String.format(Locale.US, "%.4f", preset.minLng)
+                                        maxLng = String.format(Locale.US, "%.4f", preset.maxLng)
+                                    }
+                                ) {
+                                    Text(preset.label, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
                         OutlinedTextField(value = jurName, onValueChange = { jurName = it }, label = { Text("Jurisdiction Name (Village / Ward / District) *") }, modifier = Modifier.fillMaxWidth())
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("VILLAGE", "WARD", "TOWN", "DISTRICT").forEach { t ->

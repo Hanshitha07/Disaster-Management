@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -113,6 +114,7 @@ fun ReportsSection(
                     Text(reportType.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
                     Text(
                         text = when (reportType) {
+                            AstraReportType.OVERALL_OPERATIONAL -> "Complete bundle: ${fSos.size} SOS • ${fRes.size} resources • ${fMissing.size} missing • ${fSat.size} satellite runs"
                             AstraReportType.COMPLETED_RESCUE -> "${fSos.count { it.status in listOf("RESOLVED", "CLOSED") }} resolved/closed cases"
                             AstraReportType.UNRESOLVED_EMERGENCY -> "${fSos.count { it.status !in listOf("RESOLVED", "CLOSED", "CANCELLED") }} unresolved emergencies"
                             AstraReportType.RESOURCE_ALLOCATION -> "${fRes.size} resource records"
@@ -128,6 +130,21 @@ fun ReportsSection(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         onClick = {
+                            val dlRes = viewModel.downloadPdfToDevice(reportType, areaFilter, preparedBy)
+                            statusNotice = dlRes.fold(
+                                onSuccess = { savedPath -> "Saved ${reportType.title} to $savedPath" },
+                                onFailure = { err -> "Download error: ${err.localizedMessage}" }
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AstraEmerald),
+                        modifier = Modifier.height(48.dp).testTag("download_pdf_${reportType.name.lowercase()}")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = "Download PDF", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Download", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
                             val res = viewModel.generatePdfReport(reportType, areaFilter, preparedBy)
                             res.onSuccess { uri ->
                                 val viewIntent = Intent(Intent.ACTION_VIEW).apply {
@@ -136,20 +153,17 @@ fun ReportsSection(
                                 }
                                 val opened = runCatching { context.startActivity(viewIntent) }.isSuccess
                                 statusNotice = if (opened) {
-                                    "Generated ${reportType.title} PDF."
+                                    "Opened ${reportType.title} PDF."
                                 } else {
-                                    "PDF generated (no PDF viewer installed; use Share button)."
+                                    "PDF generated (use Download or Share button)."
                                 }
                             }.onFailure { err ->
                                 statusNotice = "PDF error: ${err.localizedMessage}"
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AstraNavy),
                         modifier = Modifier.height(48.dp).testTag("export_pdf_${reportType.name.lowercase()}")
                     ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("PDF", style = MaterialTheme.typography.labelSmall)
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "View PDF", modifier = Modifier.size(16.dp))
                     }
                     OutlinedButton(
                         onClick = {
@@ -167,7 +181,7 @@ fun ReportsSection(
                                 statusNotice = "PDF error: ${err.localizedMessage}"
                             }
                         },
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier.height(48.dp).testTag("share_pdf_${reportType.name.lowercase()}")
                     ) {
                         Icon(Icons.Default.Share, contentDescription = "Share PDF", modifier = Modifier.size(16.dp))
                     }

@@ -57,9 +57,9 @@ class NetworkMonitor(private val context: Context) {
 
         val tier = when {
             dataSaverForced -> BandwidthTier.LOW_BANDWIDTH
-            downstream in 1..400 -> BandwidthTier.LOW_BANDWIDTH
-            downstream in 401..2500 -> BandwidthTier.MEDIUM_BANDWIDTH
-            downstream > 2500 -> BandwidthTier.HIGH_BANDWIDTH
+            downstream in 1..64 -> BandwidthTier.LOW_BANDWIDTH
+            downstream in 65..1000 -> BandwidthTier.MEDIUM_BANDWIDTH
+            downstream > 1000 -> BandwidthTier.HIGH_BANDWIDTH
             metered -> BandwidthTier.MEDIUM_BANDWIDTH
             else -> BandwidthTier.HIGH_BANDWIDTH
         }

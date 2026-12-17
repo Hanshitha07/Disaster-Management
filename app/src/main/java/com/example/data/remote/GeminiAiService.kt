@@ -223,7 +223,7 @@ class GeminiAiService {
                     """
                     Transcribe this citizen disaster voice message accurately (context: $fieldContext, preferred app language: $preferredLanguageCode).
                     Output ONLY the plain spoken transcript in the speaker's language.
-                    If the speech is in Telugu, Hindi, or another regional language and a brief English emergency translation helps rescue responders, append ' [EN: ...]' right after.
+                    If the speech is in Tamil, Malayalam, Kannada, Telugu, Hindi, or another regional language and a brief English emergency translation helps rescue responders, append ' [EN: ...]' right after.
                     If the audio is silent or unintelligible, return an empty string. Do NOT invent details or formatting.
                     """.trimIndent()
                 )
@@ -245,6 +245,52 @@ class GeminiAiService {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Voice transcription failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun generateOpticalSarFusionBrief(
+        areaName: String,
+        disasterFocus: String,
+        opticalWeightPct: Int,
+        sarWeightPct: Int,
+        opticalCount: Int,
+        sarCount: Int,
+        minCloudPct: Double?,
+        activeSosSummary: String,
+        productIds: List<String>
+    ): Result<String> {
+        return try {
+            val prompt = """
+                You are generating an ASTRA Emergency Satellite Fusion Brief for rescue commanders.
+                Base your operational guidance strictly on the verified Copernicus STAC metadata and SOS alerts below. Do NOT fabricate flood depths, unseen infrastructure damage, or declare any road passable without ground confirmation.
+                AOI / Region: $areaName
+                Hazard Focus: $disasterFocus
+                Responder Fusion Weighting: Optical Sentinel-2 = $opticalWeightPct% | SAR Sentinel-1 = $sarWeightPct%
+                Scenes Retrieved: $opticalCount Optical Sentinel-2 L2A, $sarCount SAR Sentinel-1 GRD
+                Lowest Optical Cloud Cover: ${minCloudPct?.let { "${it.toInt()}%" } ?: "Unavailable"}
+                Sample Copernicus Product IDs: ${productIds.ifEmpty { listOf("None") }.take(6).joinToString(", ")}
+                Active SOS Summary: ${activeSosSummary.ifBlank { "No active SOS alerts in AOI" }}
+
+                In 3 concise operational bullet points:
+                1. Explain how the ${opticalWeightPct}% Optical / ${sarWeightPct}% SAR weighting helps under current cloud cover.
+                2. Highlight where ground rescue reconnaissance or drone/team verification should prioritize around the SOS coordinates.
+                3. Note one key sensor limitation responders must account for in the field.
+            """.trimIndent()
+
+            val text = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+            if (text.isBlank()) Result.failure(IllegalStateException("Empty fusion brief response."))
+            else Result.success(text.trim())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Optical+SAR AI brief generation failed", e)
             Result.failure(e)
         }
     }

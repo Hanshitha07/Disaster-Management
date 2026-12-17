@@ -653,17 +653,27 @@ class SosRepository private constructor(
         }
     }
 
-    suspend fun assignSosToTeam(sosId: String, team: RescueTeam, reason: String): Result<Unit> {
+    suspend fun assignSosToTeam(
+        sosId: String,
+        team: RescueTeam,
+        reason: String,
+        currentStatus: String = ""
+    ): Result<Unit> {
         val path = "sosReports/$sosId"
         return try {
             requireUserId()
             val memberUids = (team.memberIds + team.leaderId).filter { it.isNotBlank() }.distinct().take(50)
+            val nextStatus = if (currentStatus.isBlank() || currentStatus in listOf("SUBMITTED", "RECEIVED", "TEAM_ASSIGNED")) {
+                "TEAM_ASSIGNED"
+            } else {
+                currentStatus
+            }
             db.document(path).update(
                 mapOf(
                     "assignedTeamId" to team.id,
                     "assignedTeamName" to team.teamName.take(120),
                     "authorizedUids" to memberUids,
-                    "status" to "TEAM_ASSIGNED",
+                    "status" to nextStatus,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -673,7 +683,7 @@ class SosRepository private constructor(
                     sosId = sosId,
                     type = "TEAM_ASSIGNED",
                     title = "SOS Assigned to ${team.teamName}",
-                    message = "Admin assigned emergency ${sosId.take(8)} to your rescue team. $reason"
+                    message = "Assigned emergency ${sosId.take(8)} to your rescue team. $reason"
                 )
             }
             recordAuditLog("ASSIGN_TEAM", "sosReports", sosId, "Assigned to ${team.teamName}: $reason")

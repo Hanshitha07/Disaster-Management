@@ -16,6 +16,7 @@ class AstraPreferences(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("preferred_language")
         val DATA_SAVER = booleanPreferencesKey("data_saver_enabled")
         val ACTIVE_ROLE = stringPreferencesKey("active_portal_role")
+        val RESCUE_AGENCY_EMAIL = stringPreferencesKey("rescue_agency_email")
     }
 
     val preferredLanguage: Flow<AppLanguage> = context.astraDataStore.data.map { prefs ->
@@ -30,6 +31,10 @@ class AstraPreferences(private val context: Context) {
         prefs[Keys.ACTIVE_ROLE] ?: "LANDING"
     }
 
+    val rescueAgencyEmail: Flow<String> = context.astraDataStore.data.map { prefs ->
+        prefs[Keys.RESCUE_AGENCY_EMAIL] ?: ""
+    }
+
     suspend fun setLanguage(lang: AppLanguage) {
         context.astraDataStore.edit { it[Keys.LANGUAGE] = lang.code }
     }
@@ -40,5 +45,9 @@ class AstraPreferences(private val context: Context) {
 
     suspend fun setActivePortalRole(role: String) {
         context.astraDataStore.edit { it[Keys.ACTIVE_ROLE] = role }
+    }
+
+    suspend fun setRescueAgencyEmail(email: String) {
+        context.astraDataStore.edit { it[Keys.RESCUE_AGENCY_EMAIL] = email.trim() }
     }
 }

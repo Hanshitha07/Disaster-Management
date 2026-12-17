@@ -9,11 +9,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.audio.VoiceRecordingPayload
 import com.example.core.location.GpsReading
 import com.example.core.location.LocationService
+import com.example.core.location.OfflineMapData
 import com.example.data.local.AstraLocalDatabase
 import com.example.data.local.QueuedSosEntity
 import com.example.data.model.AppNotification
 import com.example.data.model.CaseMessage
 import com.example.data.model.MissingPersonCase
+import com.example.data.model.RescueTeam
 import com.example.data.model.SafeShelter
 import com.example.data.model.SosReport
 import com.example.data.remote.GeminiAiService
@@ -73,7 +75,8 @@ data class SosFormState(
     val gpsError: String? = null,
     val submitting: Boolean = false,
     val submitError: String? = null,
-    val submitSuccessId: String? = null
+    val submitSuccessId: String? = null,
+    val formTimestampMillis: Long = System.currentTimeMillis()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -113,6 +116,24 @@ class CitizenViewModel(
     } else {
         MutableStateFlow(emptyList())
     }
+
+    val assignedRescueTeam: StateFlow<RescueTeam?> = mySosReports
+        .flatMapLatest { reports ->
+            val activeTeamId = reports
+                .firstOrNull {
+                    it.status !in listOf("CLOSED", "CANCELLED") &&
+                        it.assignedTeamId.isNotBlank() &&
+                        it.assignedTeamId != "UNASSIGNED"
+                }
+                ?.assignedTeamId
+            if (uid != null && !activeTeamId.isNullOrBlank()) {
+                opsRepo.observeRescueTeam(activeTeamId)
+            } else {
+                flowOf(null)
+            }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val verifiedShelters: StateFlow<List<SafeShelter>> = if (uid != null) {
         flow { emitAll(opsRepo.observeVerifiedShelters(uid)) }
@@ -190,7 +211,14 @@ class CitizenViewModel(
     // --- Wizard Form State Updates (preserved across language switches) ---
 
     fun setWizardStep(step: Int) {
-        _formState.update { it.copy(wizardStep = step, submitError = null, submitSuccessId = null) }
+        _formState.update {
+            it.copy(
+                wizardStep = step,
+                submitError = null,
+                submitSuccessId = null,
+                formTimestampMillis = if (it.wizardStep == 0 && step > 0) System.currentTimeMillis() else it.formTimestampMillis
+            )
+        }
     }
 
     fun updateContactDetails(name: String, phone: String, emergencyContact: String) {
@@ -330,10 +358,15 @@ class CitizenViewModel(
     }
 
     fun pickMapLocation(lat: Double, lng: Double) {
-        _formState.update {
-            it.copy(
+        val autoLabel = OfflineMapData.nearestPlaceLabel(lat, lng)
+        _formState.update { state ->
+            val canAutoFillAddress = state.nearbyAddress.isBlank() ||
+                state.nearbyAddress.startsWith("Near ") ||
+                state.nearbyAddress.startsWith("~")
+            state.copy(
                 manualLat = String.format(java.util.Locale.US, "%.6f", lat.coerceIn(-85.0, 85.0)),
                 manualLng = String.format(java.util.Locale.US, "%.6f", lng.coerceIn(-180.0, 180.0)),
+                nearbyAddress = if (canAutoFillAddress && !autoLabel.isNullOrBlank()) autoLabel else state.nearbyAddress,
                 manualLocationPinned = true,
                 locationSharingEnabled = false,
                 gpsError = null
@@ -346,12 +379,19 @@ class CitizenViewModel(
             _formState.update { it.copy(gpsLoading = true, gpsError = null) }
             val result = locationService.fetchCurrentLocation()
             result.onSuccess { reading ->
+                val autoLabel = OfflineMapData.nearestPlaceLabel(reading.latitude, reading.longitude)
                 _formState.update { state ->
                     val keepManual = !overwriteManualPin && state.manualLocationPinned
+                    val canAutoFillAddress = !keepManual && (
+                        state.nearbyAddress.isBlank() ||
+                            state.nearbyAddress.startsWith("Near ") ||
+                            state.nearbyAddress.startsWith("~")
+                        )
                     state.copy(
                         gpsReading = reading,
                         manualLat = if (keepManual) state.manualLat else String.format(java.util.Locale.US, "%.6f", reading.latitude),
                         manualLng = if (keepManual) state.manualLng else String.format(java.util.Locale.US, "%.6f", reading.longitude),
+                        nearbyAddress = if (canAutoFillAddress && !autoLabel.isNullOrBlank()) autoLabel else state.nearbyAddress,
                         manualLocationPinned = if (keepManual) true else false,
                         locationSharingEnabled = if (keepManual) state.locationSharingEnabled else true,
                         gpsLoading = false,

@@ -72,6 +72,26 @@ class OperationsRepository private constructor(
         )
     }
 
+    fun observeRescueTeam(teamId: String): Flow<RescueTeam?> = flow {
+        if (teamId.isBlank() || teamId == "UNASSIGNED") {
+            emit(null)
+            return@flow
+        }
+        val path = "rescueTeams/$teamId"
+        emitAll(
+            db.document(path)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(RescueTeam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    emit(null)
+                }
+        )
+    }
+
     fun observeAllRescueTeamsForAdmin(uid: String): Flow<List<RescueTeam>> = flow {
         val path = "rescueTeams"
         emitAll(

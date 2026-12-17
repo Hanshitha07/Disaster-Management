@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.SatelliteAlt
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,9 +63,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.firebase.GovernmentAuthPolicy
 import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.AstraStrings
 import com.example.core.location.LocationService
+import com.example.core.location.OfflineMapData
 import com.example.core.theme.AstraBorder
 import com.example.core.theme.AstraCardWhite
 import com.example.core.theme.AstraCharcoal
@@ -90,6 +93,7 @@ import com.example.ui.components.MapPin
 import com.example.ui.components.MapPinCategory
 import com.example.ui.components.PriorityBadge
 import com.example.ui.components.StatusPill
+import com.example.ui.components.UsbHardwareDialog
 import com.example.ui.components.VoiceAudioPlayerBar
 import com.example.ui.viewmodel.AstraSessionState
 import com.example.ui.viewmodel.RescueOpsViewModel
@@ -105,9 +109,11 @@ fun RescuePortalScreen(
     onLanguageSelected: (AppLanguage) -> Unit,
     onToggleDataSaver: (Boolean) -> Unit,
     onSwitchPortal: () -> Unit,
+    onOpenAdminPortal: () -> Unit = {},
     onSignOutClick: () -> Unit
 ) {
     val myTeams by viewModel.myRescueTeams.collectAsStateWithLifecycle()
+    val allTeams by viewModel.allTeamsForAdmin.collectAsStateWithLifecycle()
     val sosList by viewModel.sosReports.collectAsStateWithLifecycle()
     val resources by viewModel.teamResources.collectAsStateWithLifecycle()
     val shelters by viewModel.shelters.collectAsStateWithLifecycle()
@@ -125,6 +131,7 @@ fun RescuePortalScreen(
     val dutySharing by viewModel.dutyLocationSharing.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableIntStateOf(0) }
+    var assetsSubTab by remember { mutableIntStateOf(0) }
     var selectedSosId by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -233,7 +240,8 @@ fun RescuePortalScreen(
                     RescueTeamApprovalGate(
                         pendingTeam = pendingTeam,
                         deniedTeam = deniedTeam,
-                        defaultEmail = session.email,
+                        defaultEmail = session.rescueAgencyEmail.ifBlank { session.email },
+                        isAdmin = session.isAdmin,
                         onSubmitRegistration = { name, v, w, t, d, phone, email ->
                             viewModel.requestTeamRegistration(name, v, w, t, d, phone, email)
                         },
@@ -243,13 +251,21 @@ fun RescuePortalScreen(
                     when (RescueTab.entries[currentTab]) {
                         RescueTab.INBOX -> RescueInboxTab(
                             sosList = sosList,
+                            missingPersons = missingPersons,
                             priorityFilter = priorityFilter,
                             statusFilter = statusFilter,
                             strings = strings,
                             approvedTeam = approvedTeam,
+                            isAdmin = session.isAdmin,
+                            onOpenAdminPortal = onOpenAdminPortal,
+                            onOpenMissingPersonsTab = {
+                                assetsSubTab = 2
+                                currentTab = 2
+                            },
                             onFilterChanged = { p, s -> viewModel.setFilters(p, s) },
                             onSelectSos = { selectedSosId = it.id },
                             onOpenLiveMap = { currentTab = 1 },
+                            onReportAudioError = { viewModel.reportFeedback(it) },
                             onLaunchOpticalSarFusion = {
                                 val topSos = sosList.firstOrNull { it.status !in listOf("RESOLVED", "CLOSED", "CANCELLED") }
                                 if (topSos != null) {
@@ -291,6 +307,8 @@ fun RescuePortalScreen(
                         )
 
                         RescueTab.ASSETS -> RescueAssetsAndCasesTab(
+                            subTab = assetsSubTab,
+                            onSubTabChange = { assetsSubTab = it },
                             approvedTeam = approvedTeam,
                             isAdmin = session.isAdmin,
                             resources = resources,
@@ -331,6 +349,8 @@ fun RescuePortalScreen(
             sos = selectedSos,
             strings = strings,
             activeTeam = approvedTeam,
+            allTeams = allTeams,
+            isAdmin = session.isAdmin,
             availableResources = resources,
             aiLoading = aiLoading,
             preferredLangCode = session.language.code,
@@ -342,6 +362,7 @@ fun RescuePortalScreen(
                 selectedSosId = null
                 currentTab = 3
             },
+            onOpenAdminPortal = onOpenAdminPortal,
             onDismiss = { selectedSosId = null }
         )
     }
@@ -373,9 +394,31 @@ private fun RescueTeamApprovalGate(
     pendingTeam: RescueTeam?,
     deniedTeam: RescueTeam?,
     defaultEmail: String,
+    isAdmin: Boolean,
     onSubmitRegistration: (String, String, String, String, String, String, String) -> Unit,
     onSwitchPortal: () -> Unit
 ) {
+    if (!GovernmentAuthPolicy.isOfficialRescueEmail(defaultEmail, isAdmin)) {
+        Surface(color = AstraEmergencyRedBg, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, AstraEmergencyRed)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.WarningAmber, contentDescription = null, tint = AstraEmergencyRed)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Rescue Email / Domain Required", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AstraEmergencyRed)
+                }
+                Text(
+                    text = GovernmentAuthPolicy.rejectionReason(defaultEmail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AstraCharcoal
+                )
+                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.height(48.dp)) {
+                    Text("Return to Portal Home")
+                }
+            }
+        }
+        return
+    }
+
     if (pendingTeam != null) {
         Surface(color = AstraHighAmberBg, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, AstraHighAmber)) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,11 +430,11 @@ private fun RescueTeamApprovalGate(
                 Text("Team: ${pendingTeam.teamName}", fontWeight = FontWeight.SemiBold)
                 Text("Coverage Request: ${pendingTeam.jurisdictionName}", style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "Your application is queued for ASTRA Admin verification. Access to citizen SOS reports, missing-person cases, and dispatch tools remains locked until an Admin approves your team.",
+                    "Your application is queued for Government Authority verification. Access to citizen SOS reports, missing-person cases, and dispatch tools remains locked until approved.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AstraMutedText
                 )
-                OutlinedButton(onClick = onSwitchPortal) { Text("Return to Portal Home") }
+                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.height(48.dp)) { Text("Return to Portal Home") }
             }
         }
         return
@@ -406,7 +449,7 @@ private fun RescueTeamApprovalGate(
                     Text("Rescue Team Access ${deniedTeam.approvalStatus}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AstraEmergencyRed)
                 }
                 Text("Team '${deniedTeam.teamName}' does not currently hold approved operational status.")
-                OutlinedButton(onClick = onSwitchPortal) { Text("Return to Portal Home") }
+                OutlinedButton(onClick = onSwitchPortal, modifier = Modifier.height(48.dp)) { Text("Return to Portal Home") }
             }
         }
         return
@@ -429,21 +472,21 @@ private fun RescueTeamApprovalGate(
                 Text("Rescue Team Verification Request", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AstraNavy)
             }
             Text(
-                "Only verified, Admin-approved rescue teams can access live citizen SOS emergencies. Submit your team credentials and service area below.",
+                "Rescue units must use a non-Gmail agency or custom rescue email/domain (e.g. name@rescue1.com, name.rescue1.com, or .gov.in) and obtain Government Authority approval before accessing live SOS alerts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AstraMutedText
             )
             OutlinedTextField(value = teamName, onValueChange = { teamName = it; validationError = null }, label = { Text("Rescue Team / Unit Name *") }, modifier = Modifier.fillMaxWidth().testTag("rescue_reg_name"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = ward, onValueChange = { ward = it }, label = { Text("Ward") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = village, onValueChange = { village = it }, label = { Text("Village / Campus") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = ward, onValueChange = { ward = it }, label = { Text("Ward / Zone") }, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = town, onValueChange = { town = it }, label = { Text("Town") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = town, onValueChange = { town = it }, label = { Text("Town / City") }, modifier = Modifier.weight(1f))
                 OutlinedTextField(value = district, onValueChange = { district = it }, label = { Text("District") }, modifier = Modifier.weight(1f))
             }
             OutlinedTextField(value = phone, onValueChange = { phone = it; validationError = null }, label = { Text("Command Phone *") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Official Email") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = email, onValueChange = { email = it; validationError = null }, label = { Text("Rescue Agency Email / Domain *") }, modifier = Modifier.fillMaxWidth())
             if (!validationError.isNullOrBlank()) {
                 Text(validationError!!, style = MaterialTheme.typography.bodySmall, color = AstraEmergencyRed)
             }
@@ -452,6 +495,8 @@ private fun RescueTeamApprovalGate(
                     when {
                         teamName.trim().length < 2 -> validationError = "Enter a team name (at least 2 characters)."
                         phone.trim().length < 4 -> validationError = "Enter a valid command phone number."
+                        !GovernmentAuthPolicy.isOfficialRescueEmail(email, isAdmin) ->
+                            validationError = GovernmentAuthPolicy.rejectionReason(email)
                         else -> {
                             validationError = null
                             onSubmitRegistration(teamName, village, ward, town, district, phone, email)
@@ -471,29 +516,84 @@ private fun RescueTeamApprovalGate(
 @Composable
 private fun RescueInboxTab(
     sosList: List<SosReport>,
+    missingPersons: List<MissingPersonCase>,
     priorityFilter: String,
     statusFilter: String,
     strings: AstraStrings,
     approvedTeam: RescueTeam?,
+    isAdmin: Boolean,
+    onOpenAdminPortal: () -> Unit,
+    onOpenMissingPersonsTab: () -> Unit,
     onFilterChanged: (String?, String?) -> Unit,
     onSelectSos: (SosReport) -> Unit,
     onOpenLiveMap: () -> Unit,
+    onReportAudioError: (String) -> Unit,
     onLaunchOpticalSarFusion: () -> Unit
 ) {
     val activeList = sosList.filter { it.status !in listOf("RESOLVED", "CLOSED", "CANCELLED") }
     val criticalCount = activeList.count { it.priority == "CRITICAL" }
     val dispatchedCount = activeList.count { it.status in listOf("DISPATCHED", "EN_ROUTE", "ARRIVED", "ASSISTANCE_IN_PROGRESS") }
     val resolvedCount = sosList.count { it.status in listOf("RESOLVED", "CLOSED") }
+    val openMissingCount = missingPersons.count { it.status !in listOf("FOUND_SAFE", "CLOSED") }
 
     if (approvedTeam != null) {
         Text("Unit: ${approvedTeam.teamName} (${approvedTeam.jurisdictionName})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
     }
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricChip("Critical", criticalCount, AstraEmergencyRed, AstraEmergencyRedBg, Modifier.weight(1f))
-        MetricChip("Active", activeList.size, AstraHighAmber, AstraHighAmberBg, Modifier.weight(1f))
-        MetricChip("Dispatched", dispatchedCount, AstraNavy, AstraCardWhite, Modifier.weight(1f))
+    if (isAdmin) {
+        Button(
+            onClick = onOpenAdminPortal,
+            colors = ButtonDefaults.buttonColors(containerColor = AstraNavy),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("rescue_inbox_assign_teams_admin_btn")
+        ) {
+            Icon(Icons.Default.HealthAndSafety, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Government Command: Assign Teams & Jurisdictions", fontWeight = FontWeight.Bold)
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MetricChip("Total SOS", sosList.size, AstraNavy, AstraCardWhite, Modifier.weight(1f))
+        MetricChip("Ongoing", activeList.size, AstraHighAmber, AstraHighAmberBg, Modifier.weight(1f))
         MetricChip("Resolved", resolvedCount, AstraEmerald, AstraEmeraldBg, Modifier.weight(1f))
+        MetricChip("Critical", criticalCount, AstraEmergencyRed, AstraEmergencyRedBg, Modifier.weight(1f))
+    }
+
+    Surface(
+        color = if (openMissingCount > 0) AstraEmergencyRedBg else AstraCardWhite,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (openMissingCount > 0) AstraEmergencyRed.copy(alpha = 0.5f) else AstraBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenMissingPersonsTab() }
+            .testTag("inbox_missing_person_summary_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Missing Person Requests: $openMissingCount Open / ${missingPersons.size} Total",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (openMissingCount > 0) AstraEmergencyRed else AstraNavy
+                )
+                Text(
+                    text = "Dispatched SOS Units: $dispatchedCount • Tap to review & update Missing Persons",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AstraCharcoal
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(onClick = onOpenMissingPersonsTab, modifier = Modifier.height(48.dp)) {
+                Text("Missing (${missingPersons.size})", style = MaterialTheme.typography.labelSmall)
+            }
+        }
     }
 
     OutlinedButton(
@@ -505,7 +605,24 @@ private fun RescueInboxTab(
     ) {
         Icon(Icons.Default.Map, contentDescription = null)
         Spacer(modifier = Modifier.width(8.dp))
-        Text("View Citizen Locations on Real Map (${activeList.size} active)", fontWeight = FontWeight.SemiBold)
+        Text("View Citizen Locations, Safe Zones & Routes (${activeList.size} ongoing)", fontWeight = FontWeight.SemiBold)
+    }
+
+    var showUsbDialog by remember { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = { showUsbDialog = true },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("connect_usb_hardware_btn")
+    ) {
+        Icon(Icons.Default.Usb, contentDescription = null)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Connect USB Rescue Hardware / Satellite Modem", fontWeight = FontWeight.SemiBold)
+    }
+
+    if (showUsbDialog) {
+        UsbHardwareDialog(onDismiss = { showUsbDialog = false })
     }
 
     // Optical + SAR Fusion Quick-Launch Card
@@ -577,24 +694,91 @@ private fun RescueInboxTab(
     }
 
     filtered.forEach { sos ->
+        val isUnassigned = sos.assignedTeamId.isBlank() || sos.assignedTeamId == "UNASSIGNED"
+        val isCompleted = sos.status in listOf("RESOLVED", "CLOSED")
+        val isCancelled = sos.status == "CANCELLED"
         Surface(
             color = AstraCardWhite,
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.5.dp, if (sos.priority == "CRITICAL") AstraEmergencyRed else AstraBorder),
+            border = BorderStroke(1.5.dp, if (sos.priority == "CRITICAL" && !isCompleted) AstraEmergencyRed else AstraBorder),
             modifier = Modifier.fillMaxWidth().clickable { onSelectSos(sos) }.testTag("rescue_sos_card_${sos.id}")
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${sos.disasterType} • ${sos.peopleCount} people", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
+                    Text(
+                        text = "${sos.disasterType} • ${sos.citizenName.ifBlank { "Citizen" }} (${sos.peopleCount} ppl)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = AstraNavy,
+                        modifier = Modifier.weight(1f)
+                    )
                     PriorityBadge(sos.priority, sos.priorityScore)
                 }
-                StatusPill(sos.status, strings)
-                Text("Needs: ${sos.assistanceTypes.joinToString(", ")} | Injured: ${sos.injuredCount}", style = MaterialTheme.typography.bodySmall, color = AstraCharcoal)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        color = if (isCompleted) AstraEmeraldBg else if (isCancelled) AstraOffWhite else AstraHighAmberBg,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (isCompleted) "RESOLVED" else if (isCancelled) "CANCELLED" else "ONGOING",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCompleted) AstraEmerald else if (isCancelled) AstraMutedText else AstraHighAmber,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    StatusPill(sos.status, strings)
+                    Surface(
+                        color = if (isUnassigned) AstraEmergencyRedBg else AstraEmeraldBg,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (isUnassigned) "UNASSIGNED" else "Team: ${sos.assignedTeamName.ifBlank { sos.assignedTeamId }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isUnassigned) AstraEmergencyRed else AstraEmerald,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text("Citizen Needs: ${sos.assistanceTypes.joinToString(", ").ifBlank { "Emergency rescue" }} | Injured: ${sos.injuredCount}", style = MaterialTheme.typography.bodySmall, color = AstraCharcoal)
                 Text(
                     text = "Coords: ${String.format(Locale.US, "%.4f, %.4f", sos.latitude, sos.longitude)} • ${sos.nearbyAddress.ifBlank { sos.assignedTeamName }}",
                     style = MaterialTheme.typography.labelSmall,
                     color = AstraMutedText
                 )
+                if (sos.additionalNotes.isNotBlank() || sos.urgentInjuryNotes.isNotBlank()) {
+                    val citizenMsg = listOf(sos.urgentInjuryNotes, sos.additionalNotes).filter { it.isNotBlank() }.joinToString(" | ")
+                    Text("Citizen Message: $citizenMsg", style = MaterialTheme.typography.bodySmall, color = AstraNavy)
+                }
+                if (sos.voiceAudioBase64.isNotBlank()) {
+                    VoiceAudioPlayerBar(
+                        playbackKey = "inbox_sos_${sos.id}",
+                        base64Audio = sos.voiceAudioBase64,
+                        durationSec = sos.voiceDurationSec,
+                        title = "Citizen Voice Message",
+                        transcript = sos.voiceTranscript,
+                        onError = onReportAudioError
+                    )
+                } else if (sos.voiceTranscript.isNotBlank()) {
+                    Text("Voice Transcript: ${sos.voiceTranscript}", style = MaterialTheme.typography.bodySmall, color = AstraCharcoal)
+                }
+                if (sos.assistanceProvided.isNotBlank()) {
+                    Text("Assistance Given: ${sos.assistanceProvided}", style = MaterialTheme.typography.labelSmall, color = AstraEmerald, fontWeight = FontWeight.SemiBold)
+                }
+                if (sos.remainingNeeds.isNotBlank()) {
+                    Text("Remaining Needs: ${sos.remainingNeeds}", style = MaterialTheme.typography.labelSmall, color = AstraEmergencyRed, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = { onSelectSos(sos) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(
+                        text = if (isCompleted) "View Resolution & Chat Log" else if (isUnassigned) "Assign Rescue Team & Dispatch" else "Manage Dispatch, Progress & Resolve",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
@@ -610,6 +794,7 @@ private fun MetricChip(label: String, count: Int, fg: Color, bg: Color, modifier
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RescueOperationsMapTab(
     sosList: List<SosReport>,
@@ -644,6 +829,19 @@ private fun RescueOperationsMapTab(
         }
     }
 
+    val teamStart = approvedTeam?.takeIf { it.sharingLocation && (it.teamLat != 0.0 || it.teamLng != 0.0) }?.let { it.teamLat to it.teamLng }
+    var includeOfflineSafeZones by remember { mutableStateOf(true) }
+    val offlineSafeZones = remember(teamStart) {
+        OfflineMapData.offlineRegionalShelters(teamStart?.first, teamStart?.second)
+    }
+    val effectiveShelters = remember(shelters, offlineSafeZones, includeOfflineSafeZones) {
+        if (shelters.isEmpty() || includeOfflineSafeZones) {
+            (shelters + offlineSafeZones).distinctBy { it.name.lowercase(Locale.US) }
+        } else {
+            shelters
+        }
+    }
+
     val mappableSos = sosList.filter {
         (it.latitude != 0.0 || it.longitude != 0.0) &&
             (includeClosed || it.status !in listOf("CLOSED", "CANCELLED"))
@@ -658,18 +856,27 @@ private fun RescueOperationsMapTab(
                     lat = it.latitude,
                     lng = it.longitude,
                     category = if (it.priority == "CRITICAL") MapPinCategory.SOS_CRITICAL else MapPinCategory.SOS_ACTIVE,
-                    subtitle = it.nearbyAddress
+                    subtitle = "${it.nearbyAddress.ifBlank { "SOS Alert Zone" }} • ${it.status}"
                 )
             )
         }
         if (approvedTeam != null && approvedTeam.sharingLocation && (approvedTeam.teamLat != 0.0 || approvedTeam.teamLng != 0.0)) {
-            add(MapPin(approvedTeam.id, approvedTeam.teamName, approvedTeam.teamLat, approvedTeam.teamLng, MapPinCategory.RESCUE_TEAM))
+            add(MapPin(approvedTeam.id, approvedTeam.teamName, approvedTeam.teamLat, approvedTeam.teamLng, MapPinCategory.RESCUE_TEAM, subtitle = "Active Rescue Unit GPS"))
         }
-        shelters.filter { it.latitude != 0.0 || it.longitude != 0.0 }.forEach {
-            add(MapPin(it.id, it.name, it.latitude, it.longitude, MapPinCategory.VERIFIED_SHELTER))
+        effectiveShelters.filter { it.latitude != 0.0 || it.longitude != 0.0 }.forEach {
+            add(
+                MapPin(
+                    id = it.id,
+                    label = it.name,
+                    lat = it.latitude,
+                    lng = it.longitude,
+                    category = MapPinCategory.VERIFIED_SHELTER,
+                    subtitle = "SAFE ZONE (${it.operationalStatus}) • ${it.facilities.ifBlank { it.address }}"
+                )
+            )
         }
         missingPersons.filter { it.status != "CLOSED" && (it.lastKnownLat != 0.0 || it.lastKnownLng != 0.0) }.forEach {
-            add(MapPin(it.id, it.personName.ifBlank { "Missing Person" }, it.lastKnownLat, it.lastKnownLng, MapPinCategory.MISSING_PERSON))
+            add(MapPin(it.id, it.personName.ifBlank { "Missing Person" }, it.lastKnownLat, it.lastKnownLng, MapPinCategory.MISSING_PERSON, subtitle = it.lastKnownAddress))
         }
     }
     val boxes = jurisdictions.map {
@@ -677,9 +884,8 @@ private fun RescueOperationsMapTab(
     }
 
     val focusedSos = mappableSos.firstOrNull { it.id == selectedPinId } ?: mappableSos.firstOrNull()
-    val teamStart = approvedTeam?.takeIf { it.sharingLocation && (it.teamLat != 0.0 || it.teamLng != 0.0) }?.let { it.teamLat to it.teamLng }
 
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FilterChip(
             selected = !includeClosed,
             onClick = { includeClosed = false },
@@ -690,6 +896,11 @@ private fun RescueOperationsMapTab(
             onClick = { includeClosed = true },
             label = { Text("All SOS (${sosList.size})", style = MaterialTheme.typography.labelSmall) }
         )
+        FilterChip(
+            selected = includeOfflineSafeZones,
+            onClick = { includeOfflineSafeZones = !includeOfflineSafeZones },
+            label = { Text("Green Safe Zones (${effectiveShelters.size})", style = MaterialTheme.typography.labelSmall) }
+        )
     }
 
     AstraInteractiveMap(
@@ -699,8 +910,8 @@ private fun RescueOperationsMapTab(
         routeEnd = focusedSos?.let { it.latitude to it.longitude },
         bandwidthTier = bandwidthTier,
         heightDp = 340,
-        titleOverride = "Real Map • Citizen Kept Locations (${mappableSos.size})",
-        selectedPinId = focusedSos?.id,
+        titleOverride = "Live Ops Map • Red Alert Zones (${mappableSos.size}) & Green Safe Zones (${effectiveShelters.size})",
+        selectedPinId = focusedSos?.id ?: selectedPinId,
         onPinSelected = { pin -> selectedPinId = pin.id }
     )
 
@@ -798,6 +1009,8 @@ private fun RescueOperationsMapTab(
 
 @Composable
 private fun RescueAssetsAndCasesTab(
+    subTab: Int,
+    onSubTabChange: (Int) -> Unit,
     approvedTeam: RescueTeam?,
     isAdmin: Boolean,
     resources: List<RescueResource>,
@@ -807,11 +1020,10 @@ private fun RescueAssetsAndCasesTab(
     strings: AstraStrings,
     viewModel: RescueOpsViewModel
 ) {
-    var subTab by remember { mutableIntStateOf(0) } // 0=Resources, 1=Shelters, 2=Missing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("Resources (${resources.size})") })
-        FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Shelters (${shelters.size})") })
-        FilterChip(selected = subTab == 2, onClick = { subTab = 2 }, label = { Text("Missing (${missingPersons.size})") })
+        FilterChip(selected = subTab == 0, onClick = { onSubTabChange(0) }, label = { Text("Resources (${resources.size})") })
+        FilterChip(selected = subTab == 1, onClick = { onSubTabChange(1) }, label = { Text("Shelters (${shelters.size})") })
+        FilterChip(selected = subTab == 2, onClick = { onSubTabChange(2) }, label = { Text("Missing (${missingPersons.size})") })
     }
 
     when (subTab) {
@@ -872,8 +1084,8 @@ private fun RescueAssetsAndCasesTab(
         1 -> {
             var name by remember { mutableStateOf("") }
             var address by remember { mutableStateOf("") }
-            var lat by remember { mutableStateOf("16.5062") }
-            var lng by remember { mutableStateOf("80.6480") }
+            var lat by remember { mutableStateOf("13.0109") }
+            var lng by remember { mutableStateOf("80.2354") }
             var capacity by remember { mutableStateOf("150") }
             var facilities by remember { mutableStateOf("Drinking water, medical aid, power backup") }
             var verifiedNow by remember { mutableStateOf(true) }

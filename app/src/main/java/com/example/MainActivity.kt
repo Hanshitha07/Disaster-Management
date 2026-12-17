@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.firebase.GovernmentAuthPolicy
 import com.example.core.firebase.attemptAutoSignIn
 import com.example.core.firebase.authStateFlow
 import com.example.core.firebase.configureAppCheck
@@ -139,13 +140,23 @@ private fun AstraAppRoot() {
 
         val handleSignOut: () -> Unit = {
             sessionVm.setPortalRole("LANDING")
+            sessionVm.setRescueAgencyEmail("")
             signOutUser(credentialManager, scope)
         }
 
         val activeRole = session.activePortalRole
+        var showRescueAgencyDialog by remember { mutableStateOf(false) }
 
-        LaunchedEffect(session.adminCheckCompleted, session.isAdmin, activeRole) {
+        val effectiveRescueAuthorized = GovernmentAuthPolicy.isOfficialRescueEmail(
+            session.email.ifBlank { currentUser?.email },
+            session.isAdmin
+        ) || GovernmentAuthPolicy.isOfficialRescueEmail(session.rescueAgencyEmail, session.isAdmin)
+
+        LaunchedEffect(session.adminCheckCompleted, session.isAdmin, session.email, session.rescueAgencyEmail, activeRole, uid) {
             if (activeRole == "ADMIN" && (uid == null || (session.adminCheckCompleted && !session.isAdmin))) {
+                sessionVm.setPortalRole("LANDING")
+            } else if (activeRole == "RESCUE_TEAM" && uid != null && session.adminCheckCompleted && !effectiveRescueAuthorized) {
+                authError = GovernmentAuthPolicy.rejectionReason(session.email.ifBlank { currentUser?.email })
                 sessionVm.setPortalRole("LANDING")
             }
         }
@@ -196,6 +207,7 @@ private fun AstraAppRoot() {
                     onLanguageSelected = { sessionVm.setLanguage(it) },
                     onToggleDataSaver = { sessionVm.setDataSaver(it) },
                     onSwitchPortal = { sessionVm.setPortalRole("LANDING") },
+                    onOpenAdminPortal = { sessionVm.setPortalRole("ADMIN") },
                     onSignOutClick = handleSignOut
                 )
             }
@@ -223,6 +235,14 @@ private fun AstraAppRoot() {
                     session = session,
                     strings = strings,
                     authError = authError,
+                    showRescueAgencyDialog = showRescueAgencyDialog,
+                    onDismissRescueAgencyDialog = { showRescueAgencyDialog = false },
+                    onVerifyRescueAgencyEmail = { agencyEmail ->
+                        sessionVm.setRescueAgencyEmail(agencyEmail)
+                        authError = null
+                        showRescueAgencyDialog = false
+                        sessionVm.setPortalRole("RESCUE_TEAM")
+                    },
                     onSignInClick = { triggerGoogleSignIn {} },
                     onSignOutClick = handleSignOut,
                     onLanguageSelected = { sessionVm.setLanguage(it) },
@@ -230,9 +250,27 @@ private fun AstraAppRoot() {
                     onSelectCitizen = { sessionVm.setPortalRole("CITIZEN") },
                     onSelectRescueTeam = {
                         if (uid != null) {
-                            sessionVm.setPortalRole("RESCUE_TEAM")
+                            if (effectiveRescueAuthorized) {
+                                authError = null
+                                sessionVm.setPortalRole("RESCUE_TEAM")
+                            } else {
+                                authError = null
+                                showRescueAgencyDialog = true
+                            }
                         } else {
-                            triggerGoogleSignIn { sessionVm.setPortalRole("RESCUE_TEAM") }
+                            triggerGoogleSignIn {
+                                scope.launch {
+                                    val signedInEmail = withContext(Dispatchers.IO) { Firebase.auth.currentUser?.email }
+                                    val isAdminUser = SosRepository(application).checkIsAdmin()
+                                    if (GovernmentAuthPolicy.isOfficialRescueEmail(signedInEmail, isAdminUser)) {
+                                        authError = null
+                                        com.example.data.local.AstraPreferences(application).setActivePortalRole("RESCUE_TEAM")
+                                    } else {
+                                        authError = null
+                                        showRescueAgencyDialog = true
+                                    }
+                                }
+                            }
                         }
                     },
                     onSelectAdmin = {
@@ -242,7 +280,7 @@ private fun AstraAppRoot() {
                                     authError = null
                                     sessionVm.setPortalRole("ADMIN")
                                 } else {
-                                    authError = "Admin portal is restricted to verified Admin accounts."
+                                    authError = "Government Authority portal is restricted to verified Government/Admin accounts."
                                 }
                             }
                         } else {
@@ -253,7 +291,7 @@ private fun AstraAppRoot() {
                                         authError = null
                                         com.example.data.local.AstraPreferences(application).setActivePortalRole("ADMIN")
                                     } else {
-                                        authError = "Admin portal is restricted to verified Admin accounts."
+                                        authError = "Government Authority portal is restricted to verified Government/Admin accounts."
                                     }
                                 }
                             }

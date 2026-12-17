@@ -86,7 +86,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.AstraStrings
+import com.example.core.location.GeoMath
 import com.example.core.location.LocationService
+import com.example.core.location.OfflineMapData
 import com.example.core.network.BandwidthTier
 import com.example.core.theme.AstraBorder
 import com.example.core.theme.AstraCardWhite
@@ -102,6 +104,7 @@ import com.example.core.theme.AstraMutedText
 import com.example.core.theme.AstraNavy
 import com.example.core.theme.AstraOffWhite
 import com.example.data.model.MissingPersonCase
+import com.example.data.model.RescueTeam
 import com.example.data.model.SafeShelter
 import com.example.data.model.SosReport
 import com.example.ui.components.AstraInteractiveMap
@@ -138,6 +141,7 @@ fun CitizenPortalScreen(
     val context = LocalContext.current
     val formState by viewModel.formState.collectAsStateWithLifecycle()
     val mySosReports by viewModel.mySosReports.collectAsStateWithLifecycle()
+    val assignedRescueTeam by viewModel.assignedRescueTeam.collectAsStateWithLifecycle()
     val verifiedShelters by viewModel.verifiedShelters.collectAsStateWithLifecycle()
     val myMissingPersons by viewModel.myMissingPersons.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
@@ -299,6 +303,7 @@ fun CitizenPortalScreen(
                             strings = strings,
                             isLowBandwidth = isLowBandwidth,
                             activeSos = mySosReports.firstOrNull { it.status !in listOf("CLOSED", "CANCELLED") },
+                            assignedTeam = assignedRescueTeam,
                             notificationsCount = notifications.count { !it.read },
                             formState = formState,
                             onStartSosWizard = {
@@ -323,6 +328,7 @@ fun CitizenPortalScreen(
                             session = session,
                             strings = strings,
                             sosList = mySosReports,
+                            assignedTeam = assignedRescueTeam,
                             liveSharingSosId = liveSharingSosId,
                             onSyncQueueNow = onSyncQueueNow,
                             onDeleteQueuedItem = onDeleteQueuedItem,
@@ -441,6 +447,7 @@ private fun CitizenHomeDashboard(
     strings: AstraStrings,
     isLowBandwidth: Boolean,
     activeSos: SosReport?,
+    assignedTeam: RescueTeam?,
     notificationsCount: Int,
     formState: SosFormState,
     onStartSosWizard: () -> Unit,
@@ -533,6 +540,32 @@ private fun CitizenHomeDashboard(
         }
     }
 
+    // Bandwidth & Signal Adaptive Mode Telemetry Strip
+    Surface(
+        color = if (isLowBandwidth) AstraHighAmberBg else AstraEmeraldBg,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (isLowBandwidth) AstraHighAmber else AstraEmerald.copy(alpha = 0.4f))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(
+                text = "Signal: ${session.networkStatus.transportLabel} (${session.networkStatus.downstreamKbps} kbps) • " +
+                    if (isLowBandwidth) "Low-BW Mode (1–64 kbps)" else "Full-Feature Mode (64 kbps–1+ Mbps)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = AstraNavy
+            )
+            Text(
+                text = if (isLowBandwidth) {
+                    "Minimal SOS active: Disaster type + Timestamp + Live Map Location."
+                } else {
+                    "Full SOS active: Voice recording & translation, photo upload, descriptions, and live rescue tracking."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = AstraCharcoal
+            )
+        }
+    }
+
     if (isLowBandwidth) {
         Surface(
             color = AstraCoralSoft,
@@ -547,7 +580,7 @@ private fun CitizenHomeDashboard(
                     color = AstraNavy
                 )
                 Text(
-                    text = "Heavy map tiles and photos are paused to maximize SOS delivery. You can still send GPS SOS, queue locally, or trigger SMS.",
+                    text = "Heavy photos and long forms are skipped for fast delivery. Send essential Disaster + Timestamp + Map Location, queue locally, or trigger SMS.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AstraCharcoal
                 )
@@ -565,13 +598,14 @@ private fun CitizenHomeDashboard(
     }
 
     if (activeSos != null) {
+        val teamHasGps = assignedTeam != null && (assignedTeam.teamLat != 0.0 || assignedTeam.teamLng != 0.0)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = AstraCardWhite,
-            border = BorderStroke(1.dp, AstraNavy.copy(alpha = 0.25f)),
+            border = BorderStroke(1.5.dp, if (teamHasGps) AstraEmerald else AstraNavy.copy(alpha = 0.25f)),
             modifier = Modifier.clickable(onClick = onOpenRequests)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -585,10 +619,42 @@ private fun CitizenHomeDashboard(
                     )
                     PriorityBadge(activeSos.priority, activeSos.priorityScore)
                 }
-                Spacer(modifier = Modifier.height(6.dp))
                 StatusPill(activeSos.status, strings)
-                Spacer(modifier = Modifier.height(6.dp))
                 SosTimelineStepper(activeSos.status, strings)
+                if (activeSos.latitude != 0.0 || activeSos.longitude != 0.0) {
+                    val trackingPins = buildList {
+                        add(
+                            MapPin(
+                                id = activeSos.id,
+                                label = "My SOS (${activeSos.disasterType})",
+                                lat = activeSos.latitude,
+                                lng = activeSos.longitude,
+                                category = MapPinCategory.SOS_CRITICAL,
+                                subtitle = activeSos.nearbyAddress
+                            )
+                        )
+                        if (assignedTeam != null && teamHasGps) {
+                            add(
+                                MapPin(
+                                    id = assignedTeam.id,
+                                    label = assignedTeam.teamName,
+                                    lat = assignedTeam.teamLat,
+                                    lng = assignedTeam.teamLng,
+                                    category = MapPinCategory.RESCUE_TEAM,
+                                    subtitle = "Assigned Rescue Unit (${assignedTeam.contactPhone})"
+                                )
+                            )
+                        }
+                    }
+                    AstraInteractiveMap(
+                        pins = trackingPins,
+                        routeStart = if (teamHasGps) assignedTeam!!.teamLat to assignedTeam.teamLng else null,
+                        routeEnd = activeSos.latitude to activeSos.longitude,
+                        bandwidthTier = session.networkStatus.tier,
+                        heightDp = 210,
+                        titleOverride = if (teamHasGps) "Live Rescue Tracking: ${assignedTeam!!.teamName}" else "My Active SOS Location"
+                    )
+                }
             }
         }
     }
@@ -654,7 +720,11 @@ private fun SosWizardFlow(
     onRequestGps: () -> Unit,
     onOpenSmsFallback: () -> Unit
 ) {
-    val totalSteps = 7
+    val totalSteps = if (isLowBandwidth) 2 else 7
+    val formattedTimestamp = remember(formState.formTimestampMillis) {
+        java.text.SimpleDateFormat("dd MMM yyyy, HH:mm:ss z", Locale.getDefault())
+            .format(java.util.Date(formState.formTimestampMillis))
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -676,7 +746,11 @@ private fun SosWizardFlow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SOS Step ${formState.wizardStep} / $totalSteps",
+                    text = if (isLowBandwidth) {
+                        "Fast Survival SOS (Step ${formState.wizardStep} / 2 • <=64 kbps)"
+                    } else {
+                        "SOS Step ${formState.wizardStep} / 7 (Full Signal Mode)"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = AstraNavy
@@ -686,13 +760,26 @@ private fun SosWizardFlow(
                 }
             }
             LinearProgressIndicator(
-                progress = { formState.wizardStep / totalSteps.toFloat() },
+                progress = { (formState.wizardStep.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
                 color = AstraEmergencyRed
             )
 
-            when (formState.wizardStep) {
-                1 -> {
+            Surface(
+                color = Color(0xFFF4F7FA),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, AstraBorder)
+            ) {
+                Text(
+                    text = "Captured Timestamp: $formattedTimestamp • Signal: ${session.networkStatus.transportLabel} (${session.networkStatus.downstreamKbps} kbps)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AstraCharcoal,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+
+            when {
+                formState.wizardStep == 1 -> {
                     Text(strings.stepDisasterTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         strings.disasterOptions.forEach { (key, label) ->
@@ -710,7 +797,7 @@ private fun SosWizardFlow(
                     }
                 }
 
-                2 -> {
+                !isLowBandwidth && formState.wizardStep == 2 -> {
                     Text(strings.stepAssistanceTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         strings.assistanceOptions.forEach { (key, label) ->
@@ -724,7 +811,7 @@ private fun SosWizardFlow(
                     }
                 }
 
-                3 -> {
+                !isLowBandwidth && formState.wizardStep == 3 -> {
                     Text(strings.stepPeopleTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
@@ -766,7 +853,7 @@ private fun SosWizardFlow(
                     )
                 }
 
-                4 -> {
+                !isLowBandwidth && formState.wizardStep == 4 -> {
                     Text(strings.stepInjuredTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("YES" to strings.yes, "NO" to strings.no, "UNSURE" to strings.notSure).forEach { (code, label) ->
@@ -815,7 +902,7 @@ private fun SosWizardFlow(
                     }
                 }
 
-                5 -> {
+                !isLowBandwidth && formState.wizardStep == 5 -> {
                     Text(strings.stepVulnerableTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         strings.vulnerableOptions.forEach { (key, label) ->
@@ -828,7 +915,7 @@ private fun SosWizardFlow(
                     }
                 }
 
-                6 -> {
+                !isLowBandwidth && formState.wizardStep == 6 -> {
                     Text(strings.stepDetailsTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = formState.additionalNotes,
@@ -840,7 +927,7 @@ private fun SosWizardFlow(
 
                     VoiceMessageRecorderControl(
                         tagPrefix = "sos_step6_details",
-                        promptLabel = "Tap to speak & send an emergency voice message instead of writing",
+                        promptLabel = "Tap to speak & send an emergency voice message instead of writing (supports voice-to-text translation)",
                         buttonLabel = strings.recordVoiceMsgBtn,
                         stopLabel = strings.stopVoiceMsgBtn,
                         attachedHint = strings.voiceAttachedHint,
@@ -855,19 +942,17 @@ private fun SosWizardFlow(
                         onError = { viewModel.reportActionError(it) }
                     )
 
-                    if (!isLowBandwidth) {
-                        OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("photo_picker_button")
-                        ) {
-                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.attachPhotoBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                        }
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("photo_picker_button")
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.attachPhotoBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                     }
 
                     if (formState.voiceTranscript.isNotBlank()) {
@@ -905,7 +990,7 @@ private fun SosWizardFlow(
                     }
                 }
 
-                7 -> {
+                (isLowBandwidth && formState.wizardStep >= 2) || (!isLowBandwidth && formState.wizardStep >= 7) -> {
                     Text(strings.stepLocationTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Button(
                         onClick = onRequestGps,
@@ -975,28 +1060,30 @@ private fun SosWizardFlow(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    OutlinedTextField(
-                        value = formState.nearbyAddress,
-                        onValueChange = { viewModel.setLocationInput(formState.manualLat, formState.manualLng, it, formState.locationSharingEnabled) },
-                        label = { Text(strings.manualAddressHint) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    VoiceMessageRecorderControl(
-                        tagPrefix = "sos_step7_location",
-                        promptLabel = "Or speak nearby landmarks / floor details instead of typing address",
-                        buttonLabel = strings.recordVoiceMsgBtn,
-                        stopLabel = strings.stopVoiceMsgBtn,
-                        attachedHint = strings.voiceAttachedHint,
-                        transcribingLabel = strings.transcribingVoiceLabel,
-                        attachedBase64 = formState.voiceAudioBase64,
-                        attachedDurationSec = formState.voiceDurationSec,
-                        transcribing = formState.transcribingVoice,
-                        onVoiceRecorded = { payload ->
-                            viewModel.attachSosVoiceNote(payload, "location", session.language.code)
-                        },
-                        onClearAttached = { viewModel.clearSosVoiceNote() },
-                        onError = { viewModel.reportActionError(it) }
-                    )
+                    if (!isLowBandwidth) {
+                        OutlinedTextField(
+                            value = formState.nearbyAddress,
+                            onValueChange = { viewModel.setLocationInput(formState.manualLat, formState.manualLng, it, formState.locationSharingEnabled) },
+                            label = { Text(strings.manualAddressHint) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        VoiceMessageRecorderControl(
+                            tagPrefix = "sos_step7_location",
+                            promptLabel = "Or speak nearby landmarks / floor details instead of typing address",
+                            buttonLabel = strings.recordVoiceMsgBtn,
+                            stopLabel = strings.stopVoiceMsgBtn,
+                            attachedHint = strings.voiceAttachedHint,
+                            transcribingLabel = strings.transcribingVoiceLabel,
+                            attachedBase64 = formState.voiceAudioBase64,
+                            attachedDurationSec = formState.voiceDurationSec,
+                            transcribing = formState.transcribingVoice,
+                            onVoiceRecorded = { payload ->
+                                viewModel.attachSosVoiceNote(payload, "location", session.language.code)
+                            },
+                            onClearAttached = { viewModel.clearSosVoiceNote() },
+                            onError = { viewModel.reportActionError(it) }
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = formState.locationSharingEnabled,
@@ -1075,6 +1162,7 @@ private fun CitizenRequestsTab(
     session: AstraSessionState,
     strings: AstraStrings,
     sosList: List<SosReport>,
+    assignedTeam: RescueTeam?,
     liveSharingSosId: String?,
     onSyncQueueNow: () -> Unit,
     onDeleteQueuedItem: (String) -> Unit,
@@ -1125,20 +1213,67 @@ private fun CitizenRequestsTab(
     }
 
     val mappableSos = sosList.filter { (it.latitude != 0.0 || it.longitude != 0.0) && it.status != "CANCELLED" }
-    if (mappableSos.isNotEmpty()) {
-        AstraInteractiveMap(
-            pins = mappableSos.map { sos ->
-                MapPin(
-                    id = sos.id,
-                    label = "${sos.disasterType} (${sos.status})",
-                    lat = sos.latitude,
-                    lng = sos.longitude,
-                    category = if (sos.priority == "CRITICAL") MapPinCategory.SOS_CRITICAL else MapPinCategory.SOS_ACTIVE
+    val primaryActiveSos = mappableSos.firstOrNull { it.status !in listOf("CLOSED", "CANCELLED") } ?: mappableSos.firstOrNull()
+    val teamHasGps = assignedTeam != null && (assignedTeam.teamLat != 0.0 || assignedTeam.teamLng != 0.0)
+    if (primaryActiveSos != null && (primaryActiveSos.assignedTeamId.isNotBlank() && primaryActiveSos.assignedTeamId != "UNASSIGNED")) {
+        Surface(
+            color = if (teamHasGps) AstraEmeraldBg else Color(0xFFF4F7FA),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, if (teamHasGps) AstraEmerald else AstraBorder)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (teamHasGps) {
+                        val distKm = GeoMath.haversineKm(assignedTeam!!.teamLat, assignedTeam.teamLng, primaryActiveSos.latitude, primaryActiveSos.longitude)
+                        val etaMin = GeoMath.estimateRoadTravelMinutes(distKm)
+                        "Live Rescue Tracking: ${assignedTeam.teamName} • ${String.format(Locale.US, "%.2f", distKm)} km (~$etaMin min away)"
+                    } else {
+                        "Assigned Unit: ${primaryActiveSos.assignedTeamName.ifBlank { primaryActiveSos.assignedTeamId }} • Waiting for live team GPS"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (teamHasGps) AstraEmerald else AstraNavy
                 )
-            },
+                if (assignedTeam != null && assignedTeam.contactPhone.isNotBlank()) {
+                    Text("Command Contact: ${assignedTeam.contactPhone}", style = MaterialTheme.typography.labelSmall, color = AstraCharcoal)
+                }
+            }
+        }
+    }
+    if (mappableSos.isNotEmpty()) {
+        val mapPins = buildList {
+            mappableSos.forEach { sos ->
+                add(
+                    MapPin(
+                        id = sos.id,
+                        label = "${sos.disasterType} (${sos.status})",
+                        lat = sos.latitude,
+                        lng = sos.longitude,
+                        category = if (sos.priority == "CRITICAL") MapPinCategory.SOS_CRITICAL else MapPinCategory.SOS_ACTIVE,
+                        subtitle = sos.nearbyAddress
+                    )
+                )
+            }
+            if (assignedTeam != null && teamHasGps) {
+                add(
+                    MapPin(
+                        id = assignedTeam.id,
+                        label = "Rescue: ${assignedTeam.teamName}",
+                        lat = assignedTeam.teamLat,
+                        lng = assignedTeam.teamLng,
+                        category = MapPinCategory.RESCUE_TEAM,
+                        subtitle = "Live Assigned Unit • ${assignedTeam.jurisdictionName}"
+                    )
+                )
+            }
+        }
+        AstraInteractiveMap(
+            pins = mapPins,
+            routeStart = if (teamHasGps && primaryActiveSos != null) assignedTeam!!.teamLat to assignedTeam.teamLng else null,
+            routeEnd = primaryActiveSos?.let { it.latitude to it.longitude },
             bandwidthTier = session.networkStatus.tier,
-            heightDp = 210,
-            titleOverride = "My SOS Locations Shared with Rescue"
+            heightDp = 240,
+            titleOverride = if (teamHasGps) "Live Citizen SOS ↔ Rescue Team Map" else "My SOS Locations Shared with Rescue"
         )
     }
 
@@ -1349,6 +1484,10 @@ private fun CitizenMissingPersonTab(
                 onLocationPicked = { pLat, pLng ->
                     latText = String.format(Locale.US, "%.5f", pLat)
                     lngText = String.format(Locale.US, "%.5f", pLng)
+                    val autoLabel = OfflineMapData.nearestPlaceLabel(pLat, pLng)
+                    if (!autoLabel.isNullOrBlank() && (address.isBlank() || address.startsWith("Near ") || address.startsWith("~"))) {
+                        address = autoLabel
+                    }
                 }
             )
             OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Last Known Location / Address") }, modifier = Modifier.fillMaxWidth())
@@ -1416,44 +1555,81 @@ private fun CitizenVerifiedSheltersTab(
     onNavigationUnavailable: () -> Unit
 ) {
     val context = LocalContext.current
+    val offlineRegional = remember(citizenLat, citizenLng) {
+        OfflineMapData.offlineRegionalShelters(citizenLat, citizenLng)
+    }
+    var includeOfflineAtlas by remember(shelters.isEmpty()) { mutableStateOf(true) }
+    val displayShelters = remember(shelters, offlineRegional, includeOfflineAtlas) {
+        if (shelters.isEmpty() || includeOfflineAtlas) {
+            (shelters + offlineRegional).distinctBy { it.name.lowercase(Locale.US) }
+        } else {
+            shelters
+        }
+    }
+
     Text(strings.safeLocationsTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = AstraNavy)
 
-    if (shelters.isEmpty()) {
-        Surface(color = AstraCardWhite, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, AstraBorder)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(strings.noVerifiedSheltersMsg, style = MaterialTheme.typography.bodyMedium, color = AstraCharcoal)
-                Text(
-                    text = "Only verified safe locations published by authorized rescue teams or admins appear here.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AstraMutedText
+    Surface(
+        color = if (shelters.isEmpty() || isLowBandwidth) AstraHighAmberBg else AstraEmeraldBg,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (shelters.isEmpty() || isLowBandwidth) AstraHighAmber else AstraEmerald.copy(alpha = 0.4f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = if (shelters.isEmpty()) {
+                    "Offline Safe Zones & Hospitals — Guindy/Anna Univ (20km) & AP"
+                } else {
+                    "Live Verified Shelters (${shelters.size}) + Offline Safe Zone Atlas"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = AstraNavy
+            )
+            Text(
+                text = "Green markers show Safe Zones (Anna Univ Camp, IIT Madras Safe Zone, King Institute Guindy, VHS Adyar, RGGGH + regional hubs). Tap any green pin or card for details & directions.",
+                style = MaterialTheme.typography.labelSmall,
+                color = AstraCharcoal
+            )
+            if (shelters.isNotEmpty()) {
+                FilterChip(
+                    selected = includeOfflineAtlas,
+                    onClick = { includeOfflineAtlas = !includeOfflineAtlas },
+                    label = { Text("Include Guindy & Regional Offline Safe Zones (${offlineRegional.size})", style = MaterialTheme.typography.labelSmall) }
                 )
             }
         }
-        return
     }
 
-    if (!isLowBandwidth) {
-        val pins = shelters.map {
-            MapPin(it.id, it.name, it.latitude, it.longitude, MapPinCategory.VERIFIED_SHELTER)
-        }
-        AstraInteractiveMap(
-            pins = pins,
-            routeStart = if (citizenLat != null && citizenLng != null) citizenLat to citizenLng else null,
-            routeEnd = shelters.firstOrNull()?.let { it.latitude to it.longitude },
-            bandwidthTier = bandwidthTier
+    val pins = displayShelters.map {
+        MapPin(
+            id = it.id,
+            label = it.name,
+            lat = it.latitude,
+            lng = it.longitude,
+            category = MapPinCategory.VERIFIED_SHELTER,
+            subtitle = "${it.category} (${it.operationalStatus}) • Cap ${it.occupancy}/${it.capacity} • ${it.facilities.ifBlank { it.address }}"
         )
     }
+    AstraInteractiveMap(
+        pins = pins,
+        routeStart = if (citizenLat != null && citizenLng != null && (citizenLat != 0.0 || citizenLng != 0.0)) citizenLat to citizenLng else null,
+        routeEnd = displayShelters.firstOrNull()?.let { it.latitude to it.longitude },
+        bandwidthTier = bandwidthTier,
+        heightDp = 260,
+        titleOverride = "Safe Zones & Hospitals (Green Safe Zones — Works Offline)"
+    )
 
-    shelters.forEach { s ->
+    displayShelters.forEach { s ->
+        val isOfflineEntry = s.id.startsWith("offline_")
         Surface(color = AstraCardWhite, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, AstraBorder)) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraNavy)
-                    Surface(color = AstraEmeraldBg, shape = RoundedCornerShape(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AstraNavy, modifier = Modifier.weight(1f))
+                    Surface(color = if (isOfflineEntry) AstraHighAmberBg else AstraEmeraldBg, shape = RoundedCornerShape(6.dp)) {
                         Text(
-                            text = "${s.category} • ${s.operationalStatus}",
+                            text = if (isOfflineEntry) "${s.category} • OFFLINE ATLAS" else "${s.category} • ${s.operationalStatus}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = AstraEmerald,
+                            color = if (isOfflineEntry) AstraCharcoal else AstraEmerald,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -1477,7 +1653,7 @@ private fun CitizenVerifiedSheltersTab(
                 ) {
                     Icon(Icons.Default.Directions, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Navigate to Verified Location")
+                    Text("Navigate to Location")
                 }
             }
         }

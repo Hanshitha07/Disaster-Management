@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.audio.VoiceRecordingPayload
 import com.example.core.location.LocationService
+import com.example.core.location.OfflineMapData
+import com.example.core.location.RegionalJumpPreset
 import com.example.data.model.AppNotification
 import com.example.data.model.AuditLog
 import com.example.data.model.CaseMessage
@@ -48,15 +50,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SatelliteUiState(
-    val areaName: String = "Coastal Flood Zone",
-    val minLat: String = "16.40",
-    val maxLat: String = "16.65",
-    val minLng: String = "80.50",
-    val maxLng: String = "80.80",
+    val areaName: String = "Guindy - Anna Univ (20km Radius)",
+    val centerLat: String = "13.0109",
+    val centerLng: String = "80.2354",
+    val radiusKm: String = "20",
+    val minLat: String = "12.8800",
+    val maxLat: String = "13.1400",
+    val minLng: String = "80.1000",
+    val maxLng: String = "80.3200",
     val startDate: String = IsoUtcDate.daysAgoIso(30),
     val endDate: String = IsoUtcDate.todayIso(),
     val mode: SatelliteAnalysisMode = SatelliteAnalysisMode.OPTICAL_SAR_FUSION,
     val disasterFocus: String = "Flood extent assessment",
+    val opticalWeightPct: Int = 50,
+    val autoCloudAdaptive: Boolean = true,
+    val aiFusionBrief: String? = null,
+    val aiFusionLoading: Boolean = false,
     val loading: Boolean = false,
     val result: SatellitePipelineResult? = null,
     val error: String? = null,
@@ -351,9 +360,9 @@ class RescueOpsViewModel(
         }
     }
 
-    fun adminAssignSosToTeam(sosId: String, team: RescueTeam, reason: String) {
+    fun adminAssignSosToTeam(sosId: String, team: RescueTeam, reason: String, currentStatus: String = "") {
         viewModelScope.launch {
-            val res = sosRepo.assignSosToTeam(sosId, team, reason)
+            val res = sosRepo.assignSosToTeam(sosId, team, reason, currentStatus)
             _feedbackMessage.value = res.fold(
                 onSuccess = { "SOS assigned to ${team.teamName}." },
                 onFailure = { it.localizedMessage ?: "Assignment failed." }
@@ -623,15 +632,114 @@ class RescueOpsViewModel(
         }
     }
 
+    fun updateCenterRadiusInputs(
+        centerLat: String? = null,
+        centerLng: String? = null,
+        radiusKm: String? = null,
+        applyToBounds: Boolean = true
+    ) {
+        _satelliteState.update { s ->
+            val nextCenterLat = centerLat ?: s.centerLat
+            val nextCenterLng = centerLng ?: s.centerLng
+            val nextRadius = radiusKm ?: s.radiusKm
+            val latVal = nextCenterLat.toDoubleOrNull()
+            val lngVal = nextCenterLng.toDoubleOrNull()
+            val radVal = nextRadius.toDoubleOrNull()?.coerceIn(1.0, 150.0)
+            if (applyToBounds && latVal != null && lngVal != null && radVal != null &&
+                latVal in -89.0..89.0 && lngVal in -179.0..179.0
+            ) {
+                val latDelta = radVal / 111.32
+                val cosLat = kotlin.math.cos(Math.toRadians(latVal)).coerceAtLeast(0.2)
+                val lngDelta = radVal / (111.32 * cosLat)
+                s.copy(
+                    centerLat = nextCenterLat,
+                    centerLng = nextCenterLng,
+                    radiusKm = nextRadius,
+                    minLat = String.format(java.util.Locale.US, "%.4f", (latVal - latDelta).coerceIn(-89.9, 89.9)),
+                    maxLat = String.format(java.util.Locale.US, "%.4f", (latVal + latDelta).coerceIn(-89.9, 89.9)),
+                    minLng = String.format(java.util.Locale.US, "%.4f", (lngVal - lngDelta).coerceIn(-179.9, 179.9)),
+                    maxLng = String.format(java.util.Locale.US, "%.4f", (lngVal + lngDelta).coerceIn(-179.9, 179.9)),
+                    error = null,
+                    savedNotice = null,
+                    aiFusionBrief = null
+                )
+            } else {
+                s.copy(
+                    centerLat = nextCenterLat,
+                    centerLng = nextCenterLng,
+                    radiusKm = nextRadius,
+                    savedNotice = null
+                )
+            }
+        }
+    }
+
+    fun setOpticalWeightPct(pct: Int) {
+        val clamped = pct.coerceIn(0, 100)
+        _satelliteState.update {
+            it.copy(opticalWeightPct = clamped, autoCloudAdaptive = false)
+        }
+    }
+
+    fun toggleAutoCloudAdaptive(enabled: Boolean) {
+        _satelliteState.update { s ->
+            val nextOpt = if (enabled && s.result != null) {
+                computeAdaptiveOpticalWeight(s.result)
+            } else {
+                s.opticalWeightPct
+            }
+            s.copy(autoCloudAdaptive = enabled, opticalWeightPct = nextOpt)
+        }
+    }
+
+    fun setAoiFromDeviceGps() {
+        viewModelScope.launch {
+            if (!LocationService.hasPermission(getApplication())) {
+                _feedbackMessage.value = "Grant location permission to center satellite AOI on device GPS."
+                return@launch
+            }
+            val reading = locationService.fetchCurrentLocation().getOrNull()
+            if (reading == null) {
+                _feedbackMessage.value = "Unable to acquire GPS fix right now; enter coordinates manually."
+                return@launch
+            }
+            updateCenterRadiusInputs(
+                centerLat = String.format(java.util.Locale.US, "%.5f", reading.latitude),
+                centerLng = String.format(java.util.Locale.US, "%.5f", reading.longitude),
+                radiusKm = _satelliteState.value.radiusKm.ifBlank { "15" },
+                applyToBounds = true
+            )
+            _satelliteState.update {
+                it.copy(areaName = "Device GPS Sector (${String.format(java.util.Locale.US, "%.4f, %.4f", reading.latitude, reading.longitude)})")
+            }
+        }
+    }
+
+    private fun computeAdaptiveOpticalWeight(pipeline: SatellitePipelineResult): Int {
+        if (pipeline.sarProducts.isEmpty() && pipeline.opticalProducts.isNotEmpty()) return 85
+        if (pipeline.opticalProducts.isEmpty() && pipeline.sarProducts.isNotEmpty()) return 15
+        val minCloud = pipeline.opticalProducts.mapNotNull { it.cloudCoverage }.minOrNull()
+        return when {
+            minCloud == null -> 35
+            minCloud > 50.0 -> 15
+            minCloud > 25.0 -> 30
+            else -> 60
+        }
+    }
+
     fun setAoiFromSos(sos: SosReport) {
         val delta = 0.12
         _satelliteState.update {
             it.copy(
                 areaName = sos.nearbyAddress.ifBlank { "${sos.disasterType} Zone (${sos.id.take(6)})" },
+                centerLat = String.format(java.util.Locale.US, "%.4f", sos.latitude),
+                centerLng = String.format(java.util.Locale.US, "%.4f", sos.longitude),
+                radiusKm = "13",
                 minLat = String.format(java.util.Locale.US, "%.4f", (sos.latitude - delta).coerceIn(-89.0, 89.0)),
                 maxLat = String.format(java.util.Locale.US, "%.4f", (sos.latitude + delta).coerceIn(-89.0, 89.0)),
                 minLng = String.format(java.util.Locale.US, "%.4f", (sos.longitude - delta).coerceIn(-179.0, 179.0)),
                 maxLng = String.format(java.util.Locale.US, "%.4f", (sos.longitude + delta).coerceIn(-179.0, 179.0)),
+                aiFusionBrief = null,
                 error = null,
                 savedNotice = null
             )
@@ -652,17 +760,46 @@ class RescueOpsViewModel(
     }
 
     fun setAoiFromJurisdiction(jur: Jurisdiction) {
+        val radApprox = (((jur.maxLat - jur.minLat) * 111.32) / 2.0).coerceIn(1.0, 150.0).toInt()
         _satelliteState.update {
             it.copy(
                 areaName = jur.name,
+                centerLat = String.format(java.util.Locale.US, "%.4f", jur.centerLat),
+                centerLng = String.format(java.util.Locale.US, "%.4f", jur.centerLng),
+                radiusKm = radApprox.toString(),
                 minLat = String.format(java.util.Locale.US, "%.4f", jur.minLat),
                 maxLat = String.format(java.util.Locale.US, "%.4f", jur.maxLat),
                 minLng = String.format(java.util.Locale.US, "%.4f", jur.minLng),
                 maxLng = String.format(java.util.Locale.US, "%.4f", jur.maxLng),
+                aiFusionBrief = null,
                 error = null,
                 savedNotice = null
             )
         }
+    }
+
+    fun runFusionForPreset(preset: RegionalJumpPreset) {
+        val radApprox = (((preset.maxLat - preset.minLat) * 111.32) / 2.0).coerceIn(1.0, 150.0).toInt()
+        _satelliteState.update {
+            it.copy(
+                areaName = preset.label,
+                centerLat = String.format(java.util.Locale.US, "%.4f", preset.centerLat),
+                centerLng = String.format(java.util.Locale.US, "%.4f", preset.centerLng),
+                radiusKm = radApprox.toString(),
+                minLat = String.format(java.util.Locale.US, "%.4f", preset.minLat),
+                maxLat = String.format(java.util.Locale.US, "%.4f", preset.maxLat),
+                minLng = String.format(java.util.Locale.US, "%.4f", preset.minLng),
+                maxLng = String.format(java.util.Locale.US, "%.4f", preset.maxLng),
+                mode = SatelliteAnalysisMode.OPTICAL_SAR_FUSION,
+                showOpticalLayer = true,
+                showSarLayer = true,
+                showFusionLayer = true,
+                aiFusionBrief = null,
+                error = null,
+                savedNotice = null
+            )
+        }
+        runSatelliteAnalysis()
     }
 
     fun toggleSatelliteLayer(optical: Boolean? = null, sar: Boolean? = null, fusion: Boolean? = null) {
@@ -696,7 +833,7 @@ class RescueOpsViewModel(
             return
         }
         viewModelScope.launch {
-            _satelliteState.update { it.copy(loading = true, error = null, savedNotice = null) }
+            _satelliteState.update { it.copy(loading = true, error = null, savedNotice = null, aiFusionBrief = null) }
             val res = stacService.searchAndAnalyze(
                 minLat = minLat,
                 maxLat = maxLat,
@@ -708,11 +845,71 @@ class RescueOpsViewModel(
                 disasterFocus = s.disasterFocus
             )
             res.onSuccess { pipeline ->
-                _satelliteState.update { it.copy(loading = false, result = pipeline, error = null) }
-            }.onFailure { err ->
-                _satelliteState.update {
-                    it.copy(loading = false, error = err.localizedMessage ?: "Copernicus STAC request failed.")
+                _satelliteState.update { cur ->
+                    val nextWeight = if (cur.autoCloudAdaptive) computeAdaptiveOpticalWeight(pipeline) else cur.opticalWeightPct
+                    cur.copy(loading = false, result = pipeline, opticalWeightPct = nextWeight, error = null)
                 }
+            }.onFailure { err ->
+                val reason = err.localizedMessage ?: "Network offline"
+                val offlineBaseline = stacService.buildOfflineBaselineResult(
+                    areaName = s.areaName,
+                    minLat = minLat,
+                    maxLat = maxLat,
+                    minLng = minLng,
+                    maxLng = maxLng,
+                    mode = s.mode,
+                    disasterFocus = s.disasterFocus,
+                    errorReason = reason
+                )
+                _satelliteState.update { cur ->
+                    val nextWeight = if (cur.autoCloudAdaptive) 35 else cur.opticalWeightPct
+                    cur.copy(
+                        loading = false,
+                        result = offlineBaseline,
+                        opticalWeightPct = nextWeight,
+                        error = "Live Copernicus STAC offline ($reason) — showing offline Optical+SAR regional baseline."
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateAiOpticalSarBrief(sosList: List<SosReport>) {
+        val s = _satelliteState.value
+        val result = s.result ?: run {
+            _feedbackMessage.value = "Run Optical + SAR analysis before generating an AI fusion brief."
+            return
+        }
+        viewModelScope.launch {
+            _satelliteState.update { it.copy(aiFusionLoading = true) }
+            try {
+                val activeSosSummary = sosList
+                    .filter { it.status !in listOf("RESOLVED", "CLOSED", "CANCELLED") }
+                    .take(5)
+                    .joinToString(" | ") { sos ->
+                        "${sos.disasterType} (${sos.priority}, ${sos.peopleCount}ppl, ${String.format(java.util.Locale.US, "%.4f,%.4f", sos.latitude, sos.longitude)} ${sos.nearbyAddress})"
+                    }
+                val res = geminiService.generateOpticalSarFusionBrief(
+                    areaName = s.areaName,
+                    disasterFocus = s.disasterFocus,
+                    opticalWeightPct = s.opticalWeightPct,
+                    sarWeightPct = 100 - s.opticalWeightPct,
+                    opticalCount = result.opticalProducts.size,
+                    sarCount = result.sarProducts.size,
+                    minCloudPct = result.opticalProducts.mapNotNull { it.cloudCoverage }.minOrNull(),
+                    activeSosSummary = activeSosSummary,
+                    productIds = result.products.map { it.id }
+                )
+                res.onSuccess { brief ->
+                    _satelliteState.update { it.copy(aiFusionBrief = brief, aiFusionLoading = false) }
+                }.onFailure { err ->
+                    _satelliteState.update { it.copy(aiFusionLoading = false) }
+                    _feedbackMessage.value = err.localizedMessage ?: "Gemini Optical+SAR fusion brief unavailable."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                _satelliteState.update { it.copy(aiFusionLoading = false) }
             }
         }
     }
@@ -762,6 +959,19 @@ class RescueOpsViewModel(
 
     fun generatePdfReport(reportType: AstraReportType, areaFilter: String, preparedBy: String): Result<Uri> {
         return PdfReportGenerator.generatePdf(
+            context = getApplication(),
+            reportType = reportType,
+            areaFilter = areaFilter,
+            preparedBy = preparedBy,
+            sosList = sosReports.value,
+            resources = teamResources.value,
+            missingPersons = missingPersons.value,
+            satelliteAnalyses = satelliteAnalyses.value
+        )
+    }
+
+    fun downloadPdfToDevice(reportType: AstraReportType, areaFilter: String, preparedBy: String): Result<String> {
+        return PdfReportGenerator.savePdfToDownloads(
             context = getApplication(),
             reportType = reportType,
             areaFilter = areaFilter,

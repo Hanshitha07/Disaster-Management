@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 data class AstraSessionState(
     val uid: String? = null,
     val email: String = "",
+    val rescueAgencyEmail: String = "",
     val displayName: String = "",
     val isAdmin: Boolean = false,
     val adminCheckCompleted: Boolean = false,
@@ -100,6 +101,7 @@ class AstraSessionViewModel(
         val lang: AppLanguage,
         val saver: Boolean,
         val role: String,
+        val rescueAgencyEmail: String,
         val net: NetworkStatus
     )
 
@@ -114,9 +116,10 @@ class AstraSessionViewModel(
         prefs.preferredLanguage,
         prefs.dataSaverEnabled,
         prefs.activePortalRole,
+        prefs.rescueAgencyEmail,
         networkFlow
-    ) { lang, saver, role, net ->
-        PrefsSnapshot(lang, saver, role, net)
+    ) { lang, saver, role, agencyEmail, net ->
+        PrefsSnapshot(lang, saver, role, agencyEmail, net)
     }.flowOn(Dispatchers.IO)
 
     private val adminPairFlow = combine(_isAdmin, _adminCheckCompleted) { a, done -> a to done }
@@ -138,6 +141,7 @@ class AstraSessionViewModel(
         AstraSessionState(
             uid = currentUid,
             email = user?.email.orEmpty(),
+            rescueAgencyEmail = prefsSnap.rescueAgencyEmail,
             displayName = acctSnap.profile?.name?.ifBlank { user?.displayName.orEmpty() }
                 ?: user?.displayName.orEmpty(),
             isAdmin = acctSnap.adminPair.first,
@@ -214,6 +218,10 @@ class AstraSessionViewModel(
 
     fun setPortalRole(role: String) {
         viewModelScope.launch { prefs.setActivePortalRole(role) }
+    }
+
+    fun setRescueAgencyEmail(email: String) {
+        viewModelScope.launch { prefs.setRescueAgencyEmail(email) }
     }
 
     fun saveUserProfileDetails(name: String, phone: String, emergencyContact: String) {

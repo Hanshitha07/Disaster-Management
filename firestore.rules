@@ -53,6 +53,35 @@ service cloud.firestore {
              );
     }
 
+    function isConsumerEmail(emailStr) {
+      return emailStr.lower().matches('^([^@]+@)?([^@]+\\.)?(gmail\\.com|googlemail\\.com|yahoo\\.com|yahoo\\.co\\.in|yahoo\\.in|ymail\\.com|hotmail\\.com|outlook\\.com|live\\.com|msn\\.com|icloud\\.com|me\\.com|mac\\.com|protonmail\\.com|proton\\.me|aol\\.com|rediffmail\\.com|gmx\\.com|mail\\.com)$');
+    }
+
+    function isValidRescueDomainOrEmail(val) {
+      return val is string &&
+             val.size() >= 4 &&
+             val.size() <= 160 &&
+             !isConsumerEmail(val) &&
+             (
+               val.lower().matches('^[^@ ]+@[^@ ]+\\.[a-z]{2,}$') ||
+               val.lower().matches('^[a-z0-9][a-z0-9._-]*\\.[a-z]{2,}$')
+             );
+    }
+
+    function isOfficialRescueEmail() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (
+          request.auth.token.get('email_verified', false) == true &&
+          isValidRescueDomainOrEmail(request.auth.token.get('email', ''))
+        ) ||
+        (
+          'contactEmail' in incoming() &&
+          isValidRescueDomainOrEmail(incoming().contactEmail)
+        )
+      );
+    }
+
     function isVerifiedResponder() {
       return isSignedIn() &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -87,7 +116,7 @@ service cloud.firestore {
              (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 80)) &&
              data.role in ['CITIZEN', 'RESCUE_TEAM', 'ADMIN'] &&
              data.teamId is string && data.teamId.size() <= 128 &&
-             data.preferredLanguage in ['en', 'te', 'hi'] &&
+             data.preferredLanguage in ['en', 'te', 'hi', 'ta', 'ml', 'kn'] &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -367,6 +396,7 @@ service cloud.firestore {
 
     match /rescueTeams/{teamId} {
       allow get: if isSignedIn() && isValidId(teamId) && (
+        existing().approvalStatus == 'APPROVED' ||
         request.auth.uid in existing().memberIds ||
         existing().leaderId == request.auth.uid ||
         isAdmin()
@@ -383,6 +413,7 @@ service cloud.firestore {
                        (
                          isAdmin() ||
                          (
+                           isOfficialRescueEmail() &&
                            incoming().leaderId == request.auth.uid &&
                            incoming().approvalStatus == 'PENDING' &&
                            incoming().memberIds == [request.auth.uid]

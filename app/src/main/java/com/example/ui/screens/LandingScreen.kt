@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,9 +36,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +81,9 @@ fun LandingScreen(
     session: AstraSessionState,
     strings: AstraStrings,
     authError: String?,
+    showRescueAgencyDialog: Boolean,
+    onDismissRescueAgencyDialog: () -> Unit,
+    onVerifyRescueAgencyEmail: (String) -> Unit,
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onLanguageSelected: (AppLanguage) -> Unit,
@@ -249,32 +259,37 @@ fun LandingScreen(
                     description = strings.citizenRoleDesc,
                     icon = Icons.Default.Emergency,
                     accentColor = AstraEmergencyRed,
-                    badgeText = if (session.queuedSosList.isNotEmpty()) "${session.queuedSosList.size} Queued" else "Immediate Help",
+                    badgeText = if (session.queuedSosList.isNotEmpty()) "${session.queuedSosList.size} Queued" else "Any Citizen Email",
                     testTag = "role_citizen_card",
                     onClick = onSelectCitizen
                 )
 
+                val isRescueAuthorized = com.example.core.firebase.GovernmentAuthPolicy.isOfficialRescueEmail(session.email, session.isAdmin) ||
+                    com.example.core.firebase.GovernmentAuthPolicy.isOfficialRescueEmail(session.rescueAgencyEmail, session.isAdmin)
                 RoleSelectionCard(
                     title = strings.rescueRoleTitle,
-                    description = strings.rescueRoleDesc,
+                    description = "Responder command: manage SOS alerts, missing persons & Optical+SAR fusion. Accepts non-Gmail agency emails or domains (e.g. name@rescue1.com or name.rescue1.com).",
                     icon = Icons.Default.HealthAndSafety,
                     accentColor = AstraNavy,
-                    badgeText = if (session.uid == null) "Sign-In Required" else "Approved Teams",
+                    badgeText = when {
+                        session.uid == null -> "Non-Gmail / Rescue Email"
+                        isRescueAuthorized -> "Rescue Email Verified"
+                        else -> "Enter Rescue Email"
+                    },
                     testTag = "role_rescue_card",
                     onClick = onSelectRescueTeam
                 )
 
-                if (session.isAdmin) {
-                    RoleSelectionCard(
-                        title = strings.adminPortalTitle,
-                        description = "Approve rescue teams, assign village/ward/district jurisdictions, oversee unassigned SOS emergencies, and audit logs.",
-                        icon = Icons.Default.AdminPanelSettings,
-                        accentColor = AstraCoral,
-                        badgeText = "Verified Admin",
-                        testTag = "role_admin_card",
-                        onClick = onSelectAdmin
-                    )
-                }
+                // Always show Government Authority & Team Assignment portal
+                RoleSelectionCard(
+                    title = strings.adminPortalTitle,
+                    description = "Government Command: verify official rescue agencies, assign rescue teams directly to citizen SOS alerts, define village/district jurisdictions, and audit operations.",
+                    icon = Icons.Default.AdminPanelSettings,
+                    accentColor = AstraCoral,
+                    badgeText = if (session.isAdmin) "Verified Gov Command" else "Gov Auth Required",
+                    testTag = "role_admin_card",
+                    onClick = onSelectAdmin
+                )
 
                 // Emergency Disclaimer
                 Surface(
@@ -328,6 +343,69 @@ fun LandingScreen(
                 }
             }
         }
+    }
+
+    if (showRescueAgencyDialog) {
+        var agencyInput by remember(session.rescueAgencyEmail) { mutableStateOf(session.rescueAgencyEmail) }
+        var inputErr by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = onDismissRescueAgencyDialog,
+            title = {
+                Text(
+                    text = "Rescue Unit Email / Domain",
+                    fontWeight = FontWeight.Bold,
+                    color = AstraNavy
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Personal Gmail accounts are blocked for normal citizens. Enter a custom rescue email or organization domain (e.g. name@rescue1.com, name.rescue1.com, or unit@ndrf.gov.in) to continue.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AstraCharcoal
+                    )
+                    OutlinedTextField(
+                        value = agencyInput,
+                        onValueChange = { agencyInput = it; inputErr = null },
+                        label = { Text("Rescue Email or Domain *") },
+                        placeholder = { Text("e.g. name@rescue1.com or name.rescue1.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("rescue_agency_email_input")
+                    )
+                    if (!inputErr.isNullOrBlank()) {
+                        Text(inputErr!!, style = MaterialTheme.typography.bodySmall, color = AstraEmergencyRed)
+                    }
+                    TextButton(onClick = {
+                        onDismissRescueAgencyDialog()
+                        onSignInClick()
+                    }) {
+                        Text("Or switch Google Account", color = AstraNavy)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = agencyInput.trim()
+                        if (com.example.core.firebase.GovernmentAuthPolicy.isOfficialRescueEmail(trimmed, session.isAdmin)) {
+                            onVerifyRescueAgencyEmail(trimmed)
+                        } else {
+                            inputErr = "Enter a valid non-Gmail rescue email or domain (e.g. name@rescue1.com or name.rescue1.com)."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AstraNavy),
+                    modifier = Modifier.height(48.dp).testTag("rescue_agency_email_confirm_btn")
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = onDismissRescueAgencyDialog, modifier = Modifier.height(48.dp)) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

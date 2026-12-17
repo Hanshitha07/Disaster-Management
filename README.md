@@ -26,3 +26,6 @@ Firebase Auth, Firestore, App Check, and Gemini AI require **no** manual API key
 - `COPERNICUS_CLIENT_ID` / `COPERNICUS_CLIENT_SECRET`: Required only for protected GeoTIFF/pixel downloads (public STAC discovery works out of the box).
 - `MAPS_API_KEY`: Optional Google Maps key (OpenStreetMap + Haversine routing fallback works out of the box).
 - `SMS_GATEWAY_URL`: Optional SMS webhook (native `smsto:` intent works out of the box).
+
+## Web PWA
+The separate React/Vite PWA is in [`web/`](./web/README.md). From that directory, copy `.env.example` to `.env`, configure Firebase and backend credentials, then run `npm ci` and `npm run build`.

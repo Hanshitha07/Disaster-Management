@@ -1,0 +1,132 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isRescueMember() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/rescueUsers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/rescueUsers/$(request.auth.uid)).data.verified == true;
+    }
+
+    function isRescueAdmin() {
+      return isRescueMember() &&
+        get(/databases/$(database)/documents/rescueUsers/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function userTeamId() {
+      return get(/databases/$(database)/documents/rescueUsers/$(request.auth.uid)).data.teamId;
+    }
+
+    // Public configuration (helplines, teamAccess verification hash/doc)
+    match /config/helplines {
+      allow read: if true;
+      allow write: if isRescueAdmin();
+    }
+
+    match /config/teamAccess {
+      allow read, write: if isRescueAdmin();
+    }
+
+    // Citizens can read/write only their own profile
+    match /citizens/{citizenId} {
+      allow read, write: if isSignedIn() && request.auth.uid == citizenId;
+    }
+
+    // Shareable read-only live location tokens (for family/emergency contacts)
+    match /liveShares/{shareId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn() && request.resource.data.citizenId == request.auth.uid;
+    }
+
+    // Rescue user accounts
+    match /rescueUsers/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isRescueMember());
+      allow create, delete: if false;
+      allow update: if isRescueAdmin() &&
+        userTeamId() == resource.data.teamId &&
+        request.resource.data.uid == userId &&
+        request.resource.data.teamId == resource.data.teamId &&
+        request.resource.data.verified == resource.data.verified &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']) &&
+        request.resource.data.role in ['admin', 'dispatcher', 'field_responder'];
+    }
+
+    // Rescue teams & coverage areas
+    match /teams/{teamId} {
+      allow read: if true;
+      allow create: if false;
+      allow update: if isRescueMember() &&
+        (userTeamId() == teamId || isRescueAdmin());
+      allow delete: if isRescueAdmin();
+    }
+
+    // SOS reports: citizens create/read/update their own; rescue members read/update routed or all (if admin)
+    match /sos/{sosId} {
+      allow create: if isSignedIn() &&
+        request.resource.data.citizenId == request.auth.uid;
+      allow read: if (isSignedIn() && resource.data.citizenId == request.auth.uid) ||
+        isRescueMember();
+      allow update: if (isSignedIn() && resource.data.citizenId == request.auth.uid) ||
+        isRescueMember();
+      allow delete: if false;
+
+      // Append-only audit log and short message thread
+      match /audit/{entryId} {
+        allow read: if (isSignedIn() && get(/databases/$(database)/documents/sos/$(sosId)).data.citizenId == request.auth.uid) ||
+          isRescueMember();
+        allow create: if isSignedIn() &&
+          (get(/databases/$(database)/documents/sos/$(sosId)).data.citizenId == request.auth.uid || isRescueMember());
+        allow update, delete: if false;
+      }
+
+      match /messages/{msgId} {
+        allow read: if (isSignedIn() && get(/databases/$(database)/documents/sos/$(sosId)).data.citizenId == request.auth.uid) ||
+          isRescueMember();
+        allow create: if isSignedIn() &&
+          (get(/databases/$(database)/documents/sos/$(sosId)).data.citizenId == request.auth.uid || isRescueMember());
+        allow update, delete: if false;
+      }
+    }
+
+    // Missing persons: citizen reporter creates/reads/updates own; rescue members read/update
+    match /missingPersons/{reportId} {
+      allow create: if isSignedIn() &&
+        request.resource.data.reporterId == request.auth.uid;
+      allow read: if (isSignedIn() && resource.data.reporterId == request.auth.uid) ||
+        isRescueMember();
+      allow update: if (isSignedIn() && resource.data.reporterId == request.auth.uid) ||
+        isRescueMember();
+      allow delete: if false;
+    }
+
+    // Safe places & danger zones: readable by everyone; managed by rescue members
+    match /safePlaces/{placeId} {
+      allow read: if true;
+      allow create, update: if isRescueMember();
+      allow delete: if isRescueAdmin();
+    }
+
+    match /dangerZones/{zoneId} {
+      allow read: if true;
+      allow create, update: if isRescueMember();
+      allow delete: if isRescueAdmin();
+    }
+
+    // Public alerts broadcast by rescue teams
+    match /alerts/{alertId} {
+      allow read: if true;
+      allow create, update: if isRescueMember();
+      allow delete: if isRescueAdmin();
+    }
+
+    // Shift handover notes per team
+    match /shiftNotes/{noteId} {
+      allow read, create: if isRescueMember();
+      allow update, delete: if false;
+    }
+  }
+}
